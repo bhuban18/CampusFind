@@ -141,7 +141,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       icon: 'task_alt',
       badge: myReturnedItems.length || undefined,
     },
-    { id: 'preferences', label: 'Account & Demo', icon: 'settings' },
+    { id: 'preferences', label: 'Account Settings', icon: 'settings' },
   ];
 
   const renderEmptyState = () => (
@@ -263,7 +263,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {currentUser.name}
               </span>
               <span className="font-label-sm text-on-surface-variant truncate">
-                Switch Demo User ({currentUser.role})
+                Verified Account ({currentUser.role})
               </span>
             </div>
           </button>
@@ -333,7 +333,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               type="button"
               onClick={onOpenAuth}
               className="w-8 h-8 rounded-full bg-primary text-on-primary flex items-center justify-center font-label-sm font-bold cursor-pointer"
-              title="Switch Demo Account"
+              title="Account & Sign In"
             >
               {currentUser.initials}
             </button>
@@ -360,7 +360,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       {currentUser.name}
                     </h2>
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm font-semibold uppercase">
-                      Demo {currentUser.role}
+                      {currentUser.role}
                     </span>
                   </div>
                   <p className="font-body-sm text-on-surface-variant mt-0.5 truncate">
@@ -391,7 +391,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onClick={onOpenAuth}
                   className="px-space-md py-2 rounded-xl bg-surface-container-low text-primary font-label-md font-semibold hover:bg-surface-container transition-all cursor-pointer"
                 >
-                  Switch User
+                  Account / Sign Out
                 </button>
               </div>
             </div>
@@ -1028,7 +1028,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onClick={onResetDemoData}
                   className="px-4 py-2.5 rounded-xl bg-error-container/50 text-error font-label-md font-semibold hover:bg-error-container cursor-pointer"
                 >
-                  Reset Demo Seed Data
+                  Reset Sample Directory Data
                 </button>
               </div>
             </div>

@@ -12,7 +12,6 @@ import { MatchReviewPage } from './pages/MatchReviewPage';
 import { ReportItemPage } from './pages/ReportItemPage';
 import {
   changeInstitutionalEmail,
-  demoSignIn,
   fetchAuthStatus,
   verifyInstitutionalEmail,
 } from './services/auth';
@@ -38,7 +37,6 @@ const GUEST_USER: UserAccount = {
   emailVerified: false,
   role: 'student',
   stewardPoints: 0,
-  isDemoAccount: false,
 };
 
 export default function App() {
@@ -121,22 +119,6 @@ export default function App() {
       if (verifyToken) {
         window.history.replaceState({}, document.title, window.location.pathname);
         await handleVerifyEmailToken(verifyToken);
-        return;
-      }
-
-      // Initialize default verified @tezu.ac.in preview student session via server
-      try {
-        const demoRes = await demoSignIn('user-ananya');
-        if (!active) return;
-        setSessionToken(demoRes.token);
-        setAuthenticatedUser(demoRes.user);
-        setAppState((prev) => ({
-          ...prev,
-          users: demoRes.users,
-          currentUserId: demoRes.user.id,
-        }));
-      } catch {
-        // Leave signed out if demo sign-in unavailable
       }
     }
 
@@ -617,7 +599,6 @@ export default function App() {
       <ZoomModal image={zoomImage} onClose={() => setZoomImage(null)} />
       <AuthModal
         open={authModalOpen}
-        users={appState.users}
         currentUser={currentUser}
         adminSetupRequired={adminSetupRequired}
         onClose={() => setAuthModalOpen(false)}

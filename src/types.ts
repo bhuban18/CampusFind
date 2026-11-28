@@ -58,7 +58,6 @@ export interface UserAccount {
   pendingEmail?: string;
   role: UserRole;
   stewardPoints: number;
-  isDemoAccount: boolean;
 }
 
 export interface CampusItem {

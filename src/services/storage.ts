@@ -1,5 +1,6 @@
 import { INITIAL_STATE } from '../data/mockData';
 import { PersistedAppState } from '../types';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 const LOCAL_STORAGE_KEY = 'campusfind_tu_prototype_v2';
 
@@ -9,30 +10,28 @@ export async function loadAppState(): Promise<{
 }> {
   // Try server persistence first
   try {
-    const res = await fetch('/api/state');
-    if (res.ok) {
-      const json = (await res.json()) as {
-        exists: boolean;
-        users?: PersistedAppState['users'];
-        data?: Partial<PersistedAppState>;
+    const json = await safeFetchJson<{
+      exists: boolean;
+      users?: PersistedAppState['users'];
+      data?: Partial<PersistedAppState>;
+    }>('/api/state');
+
+    if (json.exists && json.data && Array.isArray(json.data.items)) {
+      const merged: PersistedAppState = {
+        items: json.data.items,
+        matches: json.data.matches || INITIAL_STATE.matches,
+        notifications: json.data.notifications || INITIAL_STATE.notifications,
+        contactRequests: json.data.contactRequests || INITIAL_STATE.contactRequests,
+        users: json.data.users || json.users || INITIAL_STATE.users,
+        currentUserId: INITIAL_STATE.currentUserId,
       };
-      if (json.exists && json.data && Array.isArray(json.data.items)) {
-        const merged: PersistedAppState = {
-          items: json.data.items,
-          matches: json.data.matches || INITIAL_STATE.matches,
-          notifications: json.data.notifications || INITIAL_STATE.notifications,
-          contactRequests: json.data.contactRequests || INITIAL_STATE.contactRequests,
-          users: json.data.users || json.users || INITIAL_STATE.users,
-          currentUserId: INITIAL_STATE.currentUserId,
-        };
-        return { state: merged, storageSource: 'server-json' };
-      }
-      if (json.users && Array.isArray(json.users)) {
-        return {
-          state: { ...INITIAL_STATE, users: json.users },
-          storageSource: 'seed',
-        };
-      }
+      return { state: merged, storageSource: 'server-json' };
+    }
+    if (json.users && Array.isArray(json.users)) {
+      return {
+        state: { ...INITIAL_STATE, users: json.users },
+        storageSource: 'seed',
+      };
     }
   } catch {
     // Fallback to localStorage
@@ -71,7 +70,7 @@ export async function saveAppState(state: PersistedAppState): Promise<void> {
   }
 
   try {
-    await fetch('/api/state', {
+    await safeFetchJson<{ ok: boolean }>('/api/state', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(domainPayload),

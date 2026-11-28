@@ -1,4 +1,5 @@
 import { CampusItem, MatchDiagnostic, PotentialMatchPair } from '../types';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 export interface AnalyzedPhotoResult {
   suggestedTitle: string;
@@ -14,16 +15,11 @@ export async function analyzeUploadedPhoto(
   mimeType: string,
   fileName: string
 ): Promise<AnalyzedPhotoResult> {
-  const res = await fetch('/api/analyze-item', {
+  return safeFetchJson<AnalyzedPhotoResult>('/api/analyze-item', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64, mimeType, fileName }),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || 'Unable to analyze photograph.');
-  }
-  return data as AnalyzedPhotoResult;
 }
 
 interface RawMatchCandidate {
@@ -60,15 +56,15 @@ export async function findPotentialMatchesForReport(
   let rawMatches: RawMatchCandidate[] = [];
 
   try {
-    const res = await fetch('/api/match-report', {
+    const data = await safeFetchJson<{
+      mode?: string;
+      notice?: string;
+      matches?: RawMatchCandidate[];
+    }>('/api/match-report', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ newItem, candidates }),
     });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Matching request failed.');
-    }
     mode = data.mode === 'gemini-ai' ? 'gemini-ai' : 'demo-metadata';
     notice = data.notice;
     rawMatches = Array.isArray(data.matches) ? data.matches : [];

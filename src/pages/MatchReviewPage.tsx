@@ -7,6 +7,7 @@ import {
   PotentialMatchPair,
   UserAccount,
 } from '../types';
+import { safeFetchJson } from '../utils/safeFetchJson';
 
 interface MatchReviewPageProps {
   matches: PotentialMatchPair[];
@@ -95,7 +96,16 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
     if (!activeMatch || !lostItem || !foundItem) return;
     setIsEvaluating(true);
     try {
-      const response = await fetch('/api/evaluate-match', {
+      const data = await safeFetchJson<{
+        overallScore: number;
+        badgeText?: string;
+        shapeScore: number;
+        shapeReasoning: string;
+        spatiotemporalScore: number;
+        spatiotemporalReasoning: string;
+        textureScore: number;
+        textureReasoning: string;
+      }>('/api/evaluate-match', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -115,10 +125,6 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
           },
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Gemini AI unavailable.');
-      }
       onUpdateMatch({
         ...activeMatch,
         overallScore: data.overallScore,
@@ -651,7 +657,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               onClick={onOpenAuth}
               className="px-4 py-2 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md font-semibold hover:bg-tertiary-fixed-dim cursor-pointer shrink-0"
             >
-              Switch Demo User to Finder
+              Sign In as Finder
             </button>
           )}
         </div>
@@ -668,9 +674,10 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <p className="font-body-sm text-on-surface-variant">
                 You are currently signed in as <strong>{currentUser.name}</strong>. Under
                 CampusFind&apos;s privacy workflow, only the finder who reported the found item can
-                confirm whether this potential match looks right and contact the owner. Use{' '}
-                <strong>Switch Demo User</strong> in the header to test as{' '}
-                <strong>{finderUser?.name || foundItem.reporterName}</strong>.
+                confirm whether this potential match looks right and contact the owner. Sign in
+                with the verified finder account (
+                <strong>{finderUser?.name || foundItem.reporterName}</strong>) to review and
+                initiate handover.
               </p>
             </div>
           </div>

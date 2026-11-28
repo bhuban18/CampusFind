@@ -4,7 +4,6 @@ import {
   MatchNotification,
   PersistedAppState,
   PotentialMatchPair,
-  UserAccount,
 } from '../types';
 
 export const BRAND_LOGO_URL =
@@ -43,61 +42,6 @@ export const SAMPLE_IMAGES = {
   usbDrive: '/src/assets/images/sample_usb_drive_1795862917643.jpg',
   keys: '/src/assets/images/sample_keys_1795862919895.jpg',
 };
-
-export const DEMO_USERS: UserAccount[] = [
-  {
-    id: 'user-ananya',
-    name: 'Ananya Sharma',
-    initials: 'AS',
-    rollNo: 'CSB22018',
-    department: 'B.Tech Computer Science & Engineering',
-    hostel: "Subansiri Women's Hostel",
-    email: 'csb22018@tezu.ac.in',
-    emailVerified: true,
-    role: 'student',
-    stewardPoints: 40,
-    isDemoAccount: true,
-  },
-  {
-    id: 'user-saikia',
-    name: 'S. Saikia',
-    initials: 'SS',
-    rollNo: 'LIB-STAFF-04',
-    department: 'Central Library Circulation',
-    hostel: 'University Staff Quarters',
-    email: 'library.desk@tezu.ac.in',
-    emailVerified: true,
-    role: 'staff',
-    stewardPoints: 120,
-    isDemoAccount: true,
-  },
-  {
-    id: 'user-pranjal',
-    name: 'Pranjal Baruah',
-    initials: 'PB',
-    rollNo: 'EEB21014',
-    department: 'B.Tech Electrical Engineering',
-    hostel: "Nilachal Men's Hostel",
-    email: 'eeb21014@tezu.ac.in',
-    emailVerified: true,
-    role: 'student',
-    stewardPoints: 65,
-    isDemoAccount: true,
-  },
-  {
-    id: 'user-admin',
-    name: 'CampusFind Administrator',
-    initials: 'AD',
-    rollNo: 'TU-ADMIN-01',
-    department: 'Dean of Students Welfare (DSW)',
-    hostel: 'Administration Wing',
-    email: 'csbcs26a017@tezu.ac.in',
-    emailVerified: true,
-    role: 'admin',
-    stewardPoints: 200,
-    isDemoAccount: false,
-  },
-];
 
 export const INITIAL_ITEMS: CampusItem[] = [
   // Sample Lost Items
@@ -500,6 +444,6 @@ export const INITIAL_STATE: PersistedAppState = {
   matches: INITIAL_MATCHES,
   notifications: INITIAL_NOTIFICATIONS,
   contactRequests: INITIAL_CONTACT_REQUESTS,
-  users: DEMO_USERS,
-  currentUserId: 'user-ananya',
+  users: [],
+  currentUserId: '',
 };

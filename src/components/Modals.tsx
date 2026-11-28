@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  demoSignIn,
   loginTezuAccount,
   registerTezuAccount,
   resendVerificationLink,
@@ -57,7 +56,6 @@ export const ZoomModal: React.FC<ZoomModalProps> = ({ image, onClose }) => {
 
 interface AuthModalProps {
   open: boolean;
-  users: UserAccount[];
   currentUser: UserAccount | null;
   adminSetupRequired: boolean;
   onClose: () => void;
@@ -67,14 +65,13 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
-  users,
   currentUser,
   adminSetupRequired,
   onClose,
   onAuthenticated,
   onSignOut,
 }) => {
-  const [tab, setTab] = useState<'login' | 'register' | 'demo'>('login');
+  const [tab, setTab] = useState<'login' | 'register'>('login');
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -101,8 +98,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [busy, setBusy] = useState(false);
 
   if (!open) return null;
-
-  const demoAccounts = users.filter((u) => u.isDemoAccount && u.role !== 'admin');
 
   const extractTokenFromLink = (link: string): string => {
     try {
@@ -244,20 +239,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleDemoUserClick = async (userId: string) => {
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await demoSignIn(userId);
-      onAuthenticated(res.token, res.user, res.users, `Switched demo account to ${res.user.name}`);
-      onClose();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to switch demo account.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 my-auto">
@@ -306,14 +287,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-xl">
           {[
             { id: 'login' as const, label: 'Sign In' },
-            { id: 'register' as const, label: 'Register (@tezu.ac.in)' },
-            { id: 'demo' as const, label: 'Demo & Admin' },
+            { id: 'register' as const, label: 'Register' },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => {
                 setTab(item.id);
+                setShowAdminSetup(false);
                 setErrorMsg(null);
                 setInfoMsg(null);
               }}
@@ -404,21 +385,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {busy ? 'Signing In...' : 'Sign In'}
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <div>
+                {adminSetupRequired && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginEmail(INITIAL_ADMIN_EMAIL);
+                      setShowAdminSetup(true);
+                      setErrorMsg(null);
+                    }}
+                    className="font-label-sm text-primary hover:underline cursor-pointer"
+                  >
+                    First-time administrator setup
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {busy ? 'Signing In...' : 'Sign In'}
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -552,93 +550,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </button>
             </div>
           </form>
-        )}
-
-        {tab === 'demo' && (
-          <div className="space-y-4">
-            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-              <span className="font-label-sm text-on-surface-variant block uppercase">
-                Verified @tezu.ac.in Demo Student &amp; Staff Accounts
-              </span>
-              {demoAccounts.map((u) => {
-                const selected = currentUser?.id === u.id;
-                return (
-                  <button
-                    key={u.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleDemoUserClick(u.id)}
-                    className={`w-full text-left p-3 rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                      selected
-                        ? 'bg-primary-container text-on-primary'
-                        : 'bg-surface-container-low hover:bg-surface-container text-on-surface'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold shrink-0 ${
-                          selected
-                            ? 'bg-surface-container-lowest text-primary'
-                            : 'bg-primary text-on-primary'
-                        }`}
-                      >
-                        {u.initials}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-title-md font-bold truncate">{u.name}</span>
-                          <span className="font-label-sm px-2 py-0.5 rounded-full uppercase bg-surface-container-highest text-on-surface-variant">
-                            {u.role}
-                          </span>
-                        </div>
-                        <p className="font-label-sm opacity-80 truncate">
-                          {u.email} • {u.rollNo}
-                        </p>
-                      </div>
-                    </div>
-                    {selected && (
-                      <span className="material-symbols-outlined text-secondary-container shrink-0">
-                        check_circle
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="border-t border-surface-container pt-3 space-y-2">
-              <span className="font-label-sm text-on-surface-variant block uppercase">
-                Backend-Initialized Administrator ({INITIAL_ADMIN_EMAIL})
-              </span>
-              {adminSetupRequired ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('login');
-                    setLoginEmail(INITIAL_ADMIN_EMAIL);
-                    setShowAdminSetup(true);
-                  }}
-                  className="w-full py-2.5 px-4 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md font-semibold hover:bg-tertiary-fixed-dim cursor-pointer text-left flex items-center justify-between"
-                >
-                  <span>Complete First-Run Administrator Setup</span>
-                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('login');
-                    setLoginEmail(INITIAL_ADMIN_EMAIL);
-                    setShowAdminSetup(false);
-                  }}
-                  className="w-full py-2.5 px-4 rounded-xl bg-surface-container text-primary font-label-md font-semibold hover:bg-surface-container-high cursor-pointer text-left flex items-center justify-between"
-                >
-                  <span>Sign In as Administrator ({INITIAL_ADMIN_EMAIL})</span>
-                  <span className="material-symbols-outlined text-[18px]">login</span>
-                </button>
-              )}
-            </div>
-          </div>
         )}
       </div>
     </div>

@@ -53,7 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="hidden sm:flex items-center gap-space-md shrink-0">
             <span className="flex items-center gap-1 whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-              Prototype Demo Mode
+              @tezu.ac.in Verified Access
             </span>
             <span className="whitespace-nowrap">Helpline: 03712-267008</span>
           </div>
@@ -113,7 +113,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenAuth}
             className="hidden sm:inline-flex items-center gap-1.5 font-label-lg text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap cursor-pointer"
-            title="Sign In or Switch Verified @tezu.ac.in User"
+            title="Sign In or Register (@tezu.ac.in)"
           >
             {currentUser ? (
               <>
