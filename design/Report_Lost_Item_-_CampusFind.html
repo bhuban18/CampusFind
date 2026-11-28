@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_standard" name="shell-type"/><title>CampusFind — Tezpur University</title><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{margin:0;padding:0;}body{overscroll-behavior:none;}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = {
+    darkMode: "class",
+    theme: {
+      extend: {
+        "colors": {
+          "on-surface-variant": "#404945",
+          "on-surface": "#131b2e",
+          "surface-container-lowest": "#ffffff",
+          "on-secondary-container": "#00714d",
+          "secondary-container": "#6cf8bb",
+          "primary": "#00362a",
+          "outline": "#707975",
+          "tertiary": "#4b2500",
+          "primary-fixed-dim": "#99d2be",
+          "surface-variant": "#dae2fd",
+          "surface-container-low": "#f2f3ff",
+          "tertiary-fixed-dim": "#ffb77d",
+          "on-error-container": "#93000a",
+          "surface-container-highest": "#dae2fd",
+          "surface-container-high": "#e2e7ff",
+          "on-tertiary": "#ffffff",
+          "on-tertiary-fixed-variant": "#6e3900",
+          "background": "#faf8ff",
+          "secondary": "#006c49",
+          "error-container": "#ffdad6",
+          "error": "#ba1a1a",
+          "surface-tint": "#316858",
+          "tertiary-fixed": "#ffdcc3",
+          "inverse-on-surface": "#eef0ff",
+          "on-primary-container": "#86beab",
+          "on-background": "#131b2e",
+          "on-primary-fixed-variant": "#155041",
+          "secondary-fixed": "#6ffbbe",
+          "on-tertiary-container": "#ff9b3e",
+          "on-error": "#ffffff",
+          "outline-variant": "#bfc9c3",
+          "on-secondary-fixed": "#002113",
+          "on-secondary": "#ffffff",
+          "on-secondary-fixed-variant": "#005236",
+          "surface-bright": "#faf8ff",
+          "on-primary-fixed": "#002018",
+          "secondary-fixed-dim": "#4edea3",
+          "surface": "#faf8ff",
+          "surface-container": "#eaedff",
+          "primary-container": "#134e3f",
+          "surface-dim": "#d2d9f4",
+          "on-primary": "#ffffff",
+          "inverse-surface": "#283044",
+          "on-tertiary-fixed": "#2f1500",
+          "primary-fixed": "#b5efda",
+          "inverse-primary": "#99d2be",
+          "tertiary-container": "#6c3800"
+        },
+        "borderRadius": {
+          "DEFAULT": "0.25rem",
+          "lg": "0.5rem",
+          "xl": "0.75rem",
+          "full": "9999px"
+        },
+        "spacing": {
+          "space-xs": "0.25rem",
+          "margin-mobile": "1rem",
+          "space-lg": "1.5rem",
+          "space-sm": "0.5rem",
+          "space-md": "1rem",
+          "gutter-mobile": "1rem",
+          "space-xl": "2.5rem",
+          "gutter": "1.5rem",
+          "margin": "2rem"
+        },
+        "fontFamily": {
+          "headline-lg": [
+            "Plus Jakarta Sans"
+          ],
+          "headline-lg-mobile": [
+            "Plus Jakarta Sans"
+          ],
+          "body-lg": [
+            "Plus Jakarta Sans"
+          ],
+          "display-lg": [
+            "Plus Jakarta Sans"
+          ],
+          "label-sm": [
+            "Plus Jakarta Sans"
+          ],
+          "label-md": [
+            "Plus Jakarta Sans"
+          ],
+          "headline-md": [
+            "Plus Jakarta Sans"
+          ],
+          "display-lg-mobile": [
+            "Plus Jakarta Sans"
+          ],
+          "headline-sm": [
+            "Plus Jakarta Sans"
+          ],
+          "title-md": [
+            "Plus Jakarta Sans"
+          ],
+          "label-lg": [
+            "Plus Jakarta Sans"
+          ],
+          "body-md": [
+            "Plus Jakarta Sans"
+          ],
+          "body-sm": [
+            "Plus Jakarta Sans"
+          ]
+        },
+        "fontSize": {
+          "headline-lg": [
+            "2rem",
+            {
+              "lineHeight": "2.5rem",
+              "letterSpacing": "-0.02em",
+              "fontWeight": "600"
+            }
+          ],
+          "headline-lg-mobile": [
+            "1.5rem",
+            {
+              "lineHeight": "2rem",
+              "letterSpacing": "-0.015em",
+              "fontWeight": "600"
+            }
+          ],
+          "body-lg": [
+            "1.125rem",
+            {
+              "lineHeight": "1.75rem",
+              "fontWeight": "400"
+            }
+          ],
+          "display-lg": [
+            "3rem",
+            {
+              "lineHeight": "3.5rem",
+              "letterSpacing": "-0.025em",
+              "fontWeight": "700"
+            }
+          ],
+          "label-sm": [
+            "0.6875rem",
+            {
+              "lineHeight": "0.875rem",
+              "letterSpacing": "0.03em",
+              "fontWeight": "600"
+            }
+          ],
+          "label-md": [
+            "0.75rem",
+            {
+              "lineHeight": "1rem",
+              "letterSpacing": "0.02em",
+              "fontWeight": "600"
+            }
+          ],
+          "headline-md": [
+            "1.5rem",
+            {
+              "lineHeight": "2rem",
+              "letterSpacing": "-0.015em",
+              "fontWeight": "600"
+            }
+          ],
+          "display-lg-mobile": [
+            "2.25rem",
+            {
+              "lineHeight": "2.75rem",
+              "letterSpacing": "-0.02em",
+              "fontWeight": "700"
+            }
+          ],
+          "headline-sm": [
+            "1.25rem",
+            {
+              "lineHeight": "1.75rem",
+              "letterSpacing": "-0.01em",
+              "fontWeight": "600"
+            }
+          ],
+          "title-md": [
+            "1.125rem",
+            {
+              "lineHeight": "1.5rem",
+              "letterSpacing": "-0.005em",
+              "fontWeight": "600"
+            }
+          ],
+          "label-lg": [
+            "0.875rem",
+            {
+              "lineHeight": "1.25rem",
+              "letterSpacing": "0.01em",
+              "fontWeight": "600"
+            }
+          ],
+          "body-md": [
+            "1rem",
+            {
+              "lineHeight": "1.5rem",
+              "fontWeight": "400"
+            }
+          ],
+          "body-sm": [
+            "0.875rem",
+            {
+              "lineHeight": "1.25rem",
+              "fontWeight": "400"
+            }
+          ]
+        }
+      },
+    },
+  }</script></head><body class="bg-surface font-body-md text-body-md text-on-surface antialiased min-h-screen flex flex-col"><header class="fixed top-0 left-0 right-0 z-50 bg-surface/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(19,78,63,0.06)]"><div class="bg-surface-container-low border-b-0 py-1 px-margin"><div class="max-w-7xl mx-auto flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant"><div class="flex items-center gap-space-xs"><span class="material-symbols-outlined text-secondary text-[14px]">verified</span><span>Official Student Portal • Tezpur University (TU), Napaam, Tezpur, Assam 784028</span></div><div class="hidden sm:flex items-center gap-space-md"><span class="flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>System Operational</span><span>Helpline: 03712-267008</span></div></div></div><div class="h-20 max-w-7xl mx-auto px-margin flex items-center justify-between gap-space-md"><div class="flex items-center gap-space-lg"><a class="flex items-center gap-space-sm" data-path="home" href="#"><img alt="CampusFind Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrD3QCVU0lpAKF8ebv8ld5KbcCqZEmRrdAcRL09HyQDXqI7PfeuU5dZWdFvBNcZM_Z8Jh_S6zd10n-1ocjM0NOcjXSpT0a4HSsDAPaPL6la8BMYQ39pcvs-tN31VgsmLKoAOoxhQ15IfA6A7qXWkhV0x4ZBhz3IEVMHQMR_TvxnpuNjDGE6O5gGxrsjoKF-ZTaCPFycNNFVdM0R71wpmBFh9vRW3rGI7upI_GnRQYxv2"/><div class="flex flex-col"><span class="font-headline-sm text-headline-sm text-primary leading-tight font-bold tracking-tight">CampusFind</span><span class="font-label-sm text-label-sm text-on-surface-variant">Tezpur University</span></div></a><nav class="hidden lg:flex items-center gap-space-lg" data-active-classes="text-primary font-title-md font-bold"><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="home" href="#">Home</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="lost-items" href="#">Lost Items</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="found-items" href="#">Found Items</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="how-it-works" href="#">How It Works</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="ai-matches" href="#">AI Matches</a><a class="font-body-md text-body-md text-on-surface-variant hover:text-on-surface transition-colors" data-path="dashboard" href="#">Dashboard</a></nav></div><div class="flex items-center gap-space-md"><a class="hidden sm:inline-block font-label-lg text-label-lg text-on-surface-variant hover:text-on-surface transition-colors" data-path="login" href="#">Login / Sign Up</a><div class="relative group"><button class="bg-primary-container text-on-primary hover:bg-primary transition-all px-space-lg py-space-sm rounded-xl font-label-lg text-label-lg flex items-center gap-space-xs shadow-[0_4px_20px_-2px_rgba(19,78,63,0.12)]" type="button"><span class="material-symbols-outlined text-[18px]">add</span><span>Report an Item</span><span class="material-symbols-outlined text-[16px]">expand_more</span></button><div class="absolute right-0 mt-2 w-48 bg-surface-container-lowest rounded-xl shadow-[0_12px_32px_-4px_rgba(19,78,63,0.15)] py-space-xs opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-50"><a class="flex items-center gap-space-sm px-space-md py-space-sm font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low transition-colors" data-path="report-lost" href="#"><span class="material-symbols-outlined text-secondary text-[18px]">search_off</span><span>Report Lost Item</span></a><a class="flex items-center gap-space-sm px-space-md py-space-sm font-body-sm text-body-sm text-on-surface hover:bg-surface-container-low transition-colors" data-path="report-found" href="#"><span class="material-symbols-outlined text-primary text-[18px]">inventory_2</span><span>Report Found Item</span></a></div></div><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="w-full pt-20 flex-grow bg-surface"><div class="flex flex-col w-full">
+<!-- Subtle Ambient Glow Element -->
+<div class="relative w-full overflow-hidden">
+<div class="absolute -top-32 left-1/2 -translate-x-1/2 w-[720px] h-[360px] bg-secondary-container/20 rounded-full blur-3xl pointer-events-none -z-10"></div>
+<div class="absolute top-48 right-12 w-72 h-72 bg-tertiary-fixed-dim/15 rounded-full blur-2xl pointer-events-none -z-10"></div>
+<div class="max-w-4xl mx-auto px-margin-mobile sm:px-gutter py-space-lg md:py-space-xl">
+<!-- Breadcrumb Navigation -->
+<nav aria-label="Breadcrumb" class="flex items-center gap-space-xs text-on-surface-variant font-label-md text-label-md mb-space-md">
+<a class="hover:text-primary transition-colors flex items-center gap-1" data-path="home" href="#">
+<span class="material-symbols-outlined text-[16px]">home</span>
+<span>Home</span>
+</a>
+<span class="material-symbols-outlined text-[14px] text-outline-variant">chevron_right</span>
+<a class="hover:text-primary transition-colors" data-path="lost-items" href="#">Lost Items</a>
+<span class="material-symbols-outlined text-[14px] text-outline-variant">chevron_right</span>
+<span class="text-primary font-semibold">Report Lost Item</span>
+</nav>
+<!-- Editorial Header Section -->
+<div class="mb-space-xl">
+<div class="inline-flex items-center gap-space-xs px-3 py-1 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm mb-space-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+<span>Tezpur University Automated Recovery Network</span>
+</div>
+<h1 class="font-display-lg text-display-lg-mobile md:text-display-lg text-primary tracking-tight font-bold mb-space-xs">
+          Report a Lost Item
+        </h1>
+<p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">
+          Fill in the details below. Our AI visual matcher immediately cross-references all recent found item submissions across departments and hostels, instantly notifying you if high-confidence matches emerge.
+        </p>
+</div>
+<!-- Main Form Container -->
+<form class="bg-surface-container-lowest rounded-2xl shadow-[0_12px_32px_-4px_rgba(19,78,63,0.08),0_2px_6px_-1px_rgba(19,78,63,0.03)] p-space-md sm:p-space-xl space-y-space-xl" id="lostReportForm">
+<!-- Stepper Visualizer -->
+<div class="bg-surface-container-low rounded-xl p-space-md">
+<div class="grid grid-cols-3 gap-space-xs sm:gap-space-sm items-center text-center">
+<!-- Step 1 Active -->
+<div class="flex flex-col sm:flex-row items-center justify-center gap-space-xs text-primary font-label-lg text-label-lg font-bold">
+<span class="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center text-label-sm">1</span>
+<span>Item &amp; Photo</span>
+</div>
+<!-- Step 2 -->
+<div class="flex flex-col sm:flex-row items-center justify-center gap-space-xs text-on-surface-variant font-label-md text-label-md">
+<span class="w-7 h-7 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center text-label-sm font-semibold">2</span>
+<span>Location &amp; Time</span>
+</div>
+<!-- Step 3 -->
+<div class="flex flex-col sm:flex-row items-center justify-center gap-space-xs text-on-surface-variant font-label-md text-label-md">
+<span class="w-7 h-7 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center text-label-sm font-semibold">3</span>
+<span>Privacy &amp; Contact</span>
+</div>
+</div>
+<div class="w-full bg-surface-container-highest h-1 rounded-full mt-space-sm overflow-hidden">
+<div class="bg-secondary h-full w-1/3 rounded-full transition-all duration-300"></div>
+</div>
+</div>
+<!-- Section 1: Item Photographs & AI Tips -->
+<div class="space-y-space-md">
+<div class="flex items-center justify-between">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary">add_a_photo</span>
+                Upload Item Photographs
+              </h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">High-detail reference images dramatically accelerate automated identification.</p>
+</div>
+<span class="font-label-sm text-label-sm bg-surface-container text-on-surface-variant px-2.5 py-1 rounded-full font-medium">Step 1 of 3</span>
+</div>
+<!-- Drag and Drop Dropzone -->
+<div class="group relative rounded-2xl bg-surface-container-low/60 hover:bg-surface-container-low transition-all duration-200 p-space-lg sm:p-space-xl flex flex-col items-center justify-center text-center cursor-pointer" id="dropZone">
+<input accept="image/png, image/jpeg, image/webp" class="hidden" id="fileUpload" multiple="" type="file"/>
+<div class="w-16 h-16 rounded-full bg-surface-container-lowest shadow-[0_4px_16px_rgba(19,78,63,0.06)] flex items-center justify-center text-secondary group-hover:scale-105 transition-transform mb-space-sm">
+<span class="material-symbols-outlined text-[32px]">cloud_upload</span>
+</div>
+<p class="font-title-md text-title-md text-on-surface font-semibold">
+              Drop clear photos here, or <span class="text-secondary underline underline-offset-2">click to browse</span>
+</p>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-1">
+              Supports JPG, PNG, WEBP up to 10MB each (Maximum 3 photos).
+            </p>
+<div class="mt-space-md flex flex-wrap items-center justify-center gap-space-xs text-on-surface-variant font-label-sm text-label-sm">
+<span class="flex items-center gap-1 bg-surface-container-lowest px-2 py-0.5 rounded-full shadow-sm">
+<span class="material-symbols-outlined text-[14px] text-secondary">check</span> Angles: Front &amp; Back
+              </span>
+<span class="flex items-center gap-1 bg-surface-container-lowest px-2 py-0.5 rounded-full shadow-sm">
+<span class="material-symbols-outlined text-[14px] text-secondary">check</span> Scratch / Serial Visibility
+              </span>
+</div>
+</div>
+<!-- AI Optimization Tip Callout -->
+<div class="bg-gradient-to-r from-tertiary-fixed/30 via-tertiary-fixed/20 to-surface-container-low rounded-xl p-space-md flex items-start gap-space-sm shadow-sm">
+<span class="material-symbols-outlined text-on-tertiary-container text-[22px] flex-shrink-0 mt-0.5">auto_awesome</span>
+<div class="space-y-0.5">
+<span class="font-label-lg text-label-lg text-on-tertiary-fixed font-bold flex items-center gap-1">
+                AI Match Optimization Tip
+              </span>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                Uploading clear images showing distinctive manufacturer labels, unique university stickers, keychain tags, or specific wear marks elevates automatic computer-vision matching precision by over <strong>85%</strong>.
+              </p>
+</div>
+</div>
+<!-- Uploaded Thumbnail Preview Card -->
+<div class="bg-surface-container-low rounded-xl p-space-sm sm:p-space-md flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-16 h-16 rounded-lg overflow-hidden bg-surface-container-highest flex-shrink-0 shadow-sm">
+<img alt="Uploaded lost item preview" class="w-full h-full object-cover" data-alt="Close up photograph of a modern matte black Dell laptop charger with thick coiled cable, Indian three-pin power brick plug, resting on an oak university library table with soft daylight reflecting on the plastic casing." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBTRw_BuIVdcgd-KXu3_Onf37V5PnHs5zRje3AARwICYJxLJyobpdfv5mIWi3ymFdfzJHtqv-RqXf2-BsKoeCHHyFDEr_2xzFAzPDZFpYglhcnukmu2JcseSiiMPyyGdlkK6Y6NYNn9IB-vE65l2pBOws85_1JEUbMR1AxFCclTTrMJTyunvlXuZkRroFmxittBjn8OIkZkK8NmYzIICegMRjlgOpGAabr-KLM4GME"/>
+</div>
+<div class="min-w-0">
+<div class="flex items-center gap-2">
+<span class="font-title-md text-title-md text-on-surface font-semibold truncate">dell_xps_charger_primary.jpg</span>
+<span class="font-label-sm text-label-sm px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-semibold">Analyzed</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant truncate">2.4 MB • Detected: Electronics / Power Adapter • High Clarity</p>
+</div>
+</div>
+<div class="flex items-center gap-space-xs flex-shrink-0">
+<button class="text-on-surface-variant hover:text-primary p-2 rounded-lg hover:bg-surface-container transition-colors flex items-center gap-1 font-label-md text-label-md" type="button">
+<span class="material-symbols-outlined text-[18px]">sync</span>
+<span class="hidden sm:inline">Replace</span>
+</button>
+<button class="text-error hover:bg-error-container/30 p-2 rounded-lg transition-colors flex items-center gap-1 font-label-md text-label-md" type="button">
+<span class="material-symbols-outlined text-[18px]">delete</span>
+<span class="hidden sm:inline">Remove</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Section 2: General Item Identification -->
+<div class="space-y-space-md pt-space-xs">
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary">label</span>
+            Item Details &amp; Categorization
+          </h2>
+<div class="grid grid-cols-1 md:grid-cols-12 gap-space-md">
+<!-- Item Name -->
+<div class="md:col-span-7 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="itemName">
+                Item Title <span class="text-error">*</span>
+</label>
+<input class="w-full h-12 px-space-md rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md placeholder:text-outline/70 focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all" id="itemName" name="itemName" placeholder="e.g., Black Dell XPS 15 Laptop Charger with Indian 3-pin plug" required="" type="text"/>
+</div>
+<!-- Category Dropdown -->
+<div class="md:col-span-5 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="itemCategory">
+                Primary Category <span class="text-error">*</span>
+</label>
+<div class="relative">
+<select class="w-full h-12 px-space-md pr-10 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] appearance-none transition-all cursor-pointer" id="itemCategory" name="itemCategory" required="">
+<option disabled="" selected="" value="">Select category...</option>
+<option value="electronics">Electronics &amp; Gadgets</option>
+<option value="wallets">Wallets, Purses &amp; Pouches</option>
+<option value="id-cards">University ID Cards &amp; Official Documents</option>
+<option value="keys">Keys, Fobs &amp; Room Locks</option>
+<option value="books">Books, Notebooks &amp; Study Material</option>
+<option value="clothing">Clothing, Hoodies &amp; Umbrellas</option>
+<option value="eyewear">Eyewear &amp; Sunglasses Cases</option>
+<option value="others">Other Miscellaneous Personal Belongings</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-outline pointer-events-none text-[20px]">arrow_drop_down</span>
+</div>
+</div>
+<!-- Detailed Description -->
+<div class="md:col-span-12 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="itemDescription">
+                Detailed Description <span class="text-error">*</span>
+</label>
+<textarea class="w-full p-space-md rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md placeholder:text-outline/70 focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all resize-y" id="itemDescription" name="itemDescription" placeholder="Describe specific color shade, brand manufacturer, stickers, distinct surface scratches, wear patterns, or items attached to it. The more distinctive notes you include, the easier our reviewers and automated image systems can confirm match accuracy." required="" rows="4"></textarea>
+</div>
+</div>
+</div>
+<!-- Section 3: Campus Location & Temporal Context -->
+<div class="space-y-space-md pt-space-xs">
+<div class="flex items-center justify-between">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary">pin_drop</span>
+                Where &amp; When Was It Lost?
+              </h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Pinpointing Tezpur University campus landmarks assists ground sweepers and security officers.</p>
+</div>
+<span class="font-label-sm text-label-sm bg-surface-container text-on-surface-variant px-2.5 py-1 rounded-full font-medium">Step 2 of 3</span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-12 gap-space-md">
+<!-- Campus Location Selector -->
+<div class="md:col-span-6 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="campusZone">
+                Tezpur University Zone / Complex <span class="text-error">*</span>
+</label>
+<div class="relative">
+<select class="w-full h-12 px-space-md pr-10 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] appearance-none transition-all cursor-pointer" id="campusZone" name="campusZone" required="">
+<option disabled="" selected="" value="">Choose campus precinct...</option>
+<optgroup label="Academic &amp; Research Centers">
+<option value="library_reading">Central Library (Reading Room / Periodicals Section)</option>
+<option value="library_ground">Central Library (Ground Floor &amp; Digital Lounge)</option>
+<option value="dept_cse">Dept. of Computer Science &amp; Engineering (CSE)</option>
+<option value="dept_fet_ece">Academic Complex - FET / ECE Blocks</option>
+<option value="school_sciences">School of Sciences (Chemical Sciences / Physics)</option>
+<option value="humanities">School of Humanities &amp; Social Sciences (HSS)</option>
+</optgroup>
+<optgroup label="Common &amp; Student Welfare Areas">
+<option value="kbr_auditorium">Kalaguru Bishnuprasad Rabha (KBR) Auditorium</option>
+<option value="sac_foodcourt">Students Activity Centre (SAC) &amp; Food Court</option>
+<option value="sports_complex">Sports Complex &amp; University Gymnasium</option>
+<option value="community_hall">Community Hall &amp; Post Office Area</option>
+</optgroup>
+<optgroup label="Residential Halls / Hostels">
+<option value="hostel_nilachal">Nilachal Men's Hostel</option>
+<option value="hostel_charaideo">Charaideo Men's Hostel</option>
+<option value="hostel_kopili">Kopili Women's Hostel</option>
+<option value="hostel_subansiri">Subansiri Women's Hostel</option>
+<option value="hostel_dhansiri">Dhansiri Women's Hostel</option>
+<option value="hostel_other">Other Hostel Compound</option>
+</optgroup>
+<optgroup label="Transit &amp; Campus Perimeter">
+<option value="gate_1">Main Security Gate 1 &amp; University Bus Bay</option>
+<option value="gate_2">Security Gate 2 (Napaam Crossing)</option>
+<option value="outdoor_walkway">Central Walkways / Botanical Garden Trail</option>
+</optgroup>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-outline pointer-events-none text-[20px]">expand_more</span>
+</div>
+</div>
+<!-- Specific Spot Sub-location -->
+<div class="md:col-span-6 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="specificSpot">
+                Specific Hall, Desk, or Spot Details
+              </label>
+<input class="w-full h-12 px-space-md rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md placeholder:text-outline/70 focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all" id="specificSpot" name="specificSpot" placeholder="e.g., 2nd floor reading cubicle #14, near water cooler" type="text"/>
+</div>
+<!-- Date Lost -->
+<div class="md:col-span-6 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="dateLost">
+                Date Estimated Lost <span class="text-error">*</span>
+</label>
+<div class="relative">
+<input class="w-full h-12 px-space-md rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all" id="dateLost" name="dateLost" required="" type="date" value="2025-05-12"/>
+</div>
+</div>
+<!-- Time Lost -->
+<div class="md:col-span-6 space-y-space-xs">
+<label class="font-label-lg text-label-lg text-on-surface font-medium block" for="timeLost">
+                Approximate Time Frame
+              </label>
+<div class="relative">
+<select class="w-full h-12 px-space-md pr-10 rounded-xl bg-surface-container-low text-on-surface font-body-md text-body-md focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] appearance-none transition-all cursor-pointer" id="timeLost" name="timeLost">
+<option value="morning">Morning (08:00 AM – 12:00 PM)</option>
+<option selected="" value="afternoon">Afternoon (12:00 PM – 04:00 PM)</option>
+<option value="evening">Late Afternoon / Evening (04:00 PM – 08:00 PM)</option>
+<option value="night">Night / Late Hours (08:00 PM – 06:00 AM)</option>
+<option value="unsure">Unsure / Sometime during the past 48 hours</option>
+</select>
+<span class="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-outline pointer-events-none text-[20px]">schedule</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Section 4: Privacy, Confidential Verification & Handover -->
+<div class="space-y-space-md pt-space-xs">
+<div class="flex items-center justify-between">
+<div>
+<h2 class="font-headline-sm text-headline-sm text-on-surface font-semibold flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary">verified_user</span>
+                Security Proof &amp; Safe Handover Protocol
+              </h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-0.5">Ensure strictly genuine claims and safe return arrangements.</p>
+</div>
+<span class="font-label-sm text-label-sm bg-surface-container text-on-surface-variant px-2.5 py-1 rounded-full font-medium">Step 3 of 3</span>
+</div>
+<!-- Confidential Identifying Details -->
+<div class="bg-surface-container-low rounded-xl p-space-md space-y-space-xs">
+<div class="flex items-center gap-space-xs text-primary font-title-md text-title-md font-semibold">
+<span class="material-symbols-outlined text-secondary text-[20px]">lock</span>
+<label for="confidentialVerification">Confidential Ownership Proof (Hidden from Public)</label>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+              This proof is <strong>never displayed on public search boards</strong>. It serves as your private authentication key during verification by proctor staff or the finder (e.g., specific lock screen wallpaper photo, unique interior card numbers, secret markings, or pouch contents).
+            </p>
+<input class="w-full h-12 px-space-md rounded-xl bg-surface-container-lowest text-on-surface font-body-md text-body-md placeholder:text-outline/70 focus:outline-none focus:shadow-[0_0_0_2px_#134e3f] transition-all" id="confidentialVerification" name="confidentialVerification" placeholder="e.g., Lock screen shows a black cat; serial ends in -409B; silver key attached with TU gym fob #108" type="text"/>
+</div>
+<!-- Safe Handover Preferences -->
+<div class="space-y-space-xs pt-space-xs">
+<span class="font-label-lg text-label-lg text-on-surface font-semibold block">
+              Preferred Handover Location / Safe Exchange Mode
+            </span>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-space-sm pt-1">
+<!-- Radio Card 1 -->
+<label class="relative flex flex-col p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container-high transition-colors cursor-pointer group">
+<input checked="" class="peer sr-only" name="handoverPref" type="radio" value="security_desk"/>
+<div class="flex items-center justify-between mb-space-xs">
+<span class="material-symbols-outlined text-secondary text-[22px]">shield</span>
+<div class="w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center peer-checked:bg-primary transition-colors">
+<div class="w-2.5 h-2.5 rounded-full bg-transparent peer-checked:bg-surface-container-lowest"></div>
+</div>
+</div>
+<span class="font-title-md text-title-md text-on-surface font-semibold peer-checked:text-primary">Campus Security Gate 1</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant mt-1 leading-snug">Official handover desk with 24/7 logging register.</span>
+<div class="absolute inset-0 rounded-xl peer-checked:shadow-[0_0_0_2px_#134e3f] pointer-events-none transition-all"></div>
+</label>
+<!-- Radio Card 2 -->
+<label class="relative flex flex-col p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container-high transition-colors cursor-pointer group">
+<input class="peer sr-only" name="handoverPref" type="radio" value="library_counter"/>
+<div class="flex items-center justify-between mb-space-xs">
+<span class="material-symbols-outlined text-secondary text-[22px]">local_library</span>
+<div class="w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center peer-checked:bg-primary transition-colors">
+<div class="w-2.5 h-2.5 rounded-full bg-transparent peer-checked:bg-surface-container-lowest"></div>
+</div>
+</div>
+<span class="font-title-md text-title-md text-on-surface font-semibold peer-checked:text-primary">Central Library Counter</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant mt-1 leading-snug">Main circulation desk attendant during operating hours.</span>
+<div class="absolute inset-0 rounded-xl peer-checked:shadow-[0_0_0_2px_#134e3f] pointer-events-none transition-all"></div>
+</label>
+<!-- Radio Card 3 -->
+<label class="relative flex flex-col p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container-high transition-colors cursor-pointer group">
+<input class="peer sr-only" name="handoverPref" type="radio" value="direct_supervised"/>
+<div class="flex items-center justify-between mb-space-xs">
+<span class="material-symbols-outlined text-secondary text-[22px]">handshake</span>
+<div class="w-5 h-5 rounded-full bg-surface-container-lowest flex items-center justify-center peer-checked:bg-primary transition-colors">
+<div class="w-2.5 h-2.5 rounded-full bg-transparent peer-checked:bg-surface-container-lowest"></div>
+</div>
+</div>
+<span class="font-title-md text-title-md text-on-surface font-semibold peer-checked:text-primary">Supervised Finder Handover</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant mt-1 leading-snug">Public meetup at SAC or Dept. Office with witness logging.</span>
+<div class="absolute inset-0 rounded-xl peer-checked:shadow-[0_0_0_2px_#134e3f] pointer-events-none transition-all"></div>
+</label>
+</div>
+</div>
+</div>
+<!-- Form Actions & Account Trust Badge -->
+<div class="pt-space-md space-y-space-md">
+<div class="flex flex-col-reverse sm:flex-row items-center justify-between gap-space-md">
+<button class="w-full sm:w-auto px-space-lg py-3 rounded-xl bg-surface-container text-on-surface-variant hover:text-primary hover:bg-surface-container-high font-label-lg text-label-lg font-semibold transition-all flex items-center justify-center gap-space-xs" type="button">
+<span class="material-symbols-outlined text-[18px]">bookmark_border</span>
+<span>Save Draft for Later</span>
+</button>
+<button class="w-full sm:w-auto px-space-xl py-3.5 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-lg text-label-lg font-bold shadow-[0_8px_24px_-4px_rgba(19,78,63,0.35)] transition-all flex items-center justify-center gap-space-xs group" type="submit">
+<span>Submit Lost Item Report</span>
+<span class="material-symbols-outlined text-[18px] group-hover:translate-x-1 transition-transform">arrow_forward</span>
+</button>
+</div>
+<!-- University Verification Banner -->
+<div class="bg-surface-container-low rounded-xl px-space-md py-space-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-sm font-label-sm text-label-sm text-on-surface-variant">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-secondary text-[18px]" style="font-variation-settings: 'FILL' 1;">verified</span>
+<span>Submitting as: <strong>Angshuman Sharma</strong> (Roll No. CSM22019 • Dept. of CSE)</span>
+</div>
+<div class="flex items-center gap-1 text-outline">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span>Protected by TU Single-Sign-On Credentials</span>
+</div>
+</div>
+</div>
+</form>
+<!-- Immediate Match Live Scanner Preview Widget -->
+<div class="mt-space-xl bg-surface-container-lowest rounded-2xl p-space-md sm:p-space-lg shadow-[0_4px_20px_-2px_rgba(19,78,63,0.06)] space-y-space-md">
+<div class="flex items-center justify-between flex-wrap gap-space-sm">
+<div class="flex items-center gap-space-xs">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary animate-ping"></span>
+<span class="font-title-md text-title-md text-primary font-bold">Real-time Campus Match Scanner</span>
+</div>
+<span class="font-label-sm text-label-sm text-on-secondary-container bg-secondary-container/50 px-3 py-1 rounded-full font-semibold">
+            3 potential found items awaiting your report submission
+          </span>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-space-md">
+<!-- Item Card 1 -->
+<div class="bg-surface-container-low rounded-xl p-space-sm space-y-space-xs group hover:bg-surface-container transition-colors">
+<div class="relative w-full h-32 rounded-lg overflow-hidden bg-surface-container-highest">
+<img alt="Found Charger Candidate" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" data-alt="Found item photograph showing a black Dell 65W barrel pin AC charger kept on the Central Library circulation desk, neatly folded with a rubber band." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDv1DC1ICIiN4yj0WB3E2Wx27s3J2x8EvZsLSCMZgxIhJxmsMldDm9snXq0y0o1Y5t6RL2W_3P79HNZo_9CuXy3Z6-clAo7xDu0y_FjT7StLpc33nukf4yslbrf5ar8iCmHtyf-8s1vtx6wUHGpw8hCeKo12l_ZjNHwvIpUqSGVADJZp68bXzocGTGkvNgvlRGSU2a4LY4Zn6nC2DVXjrbLDtpoh7RVxD0GcRcCRtU"/>
+<span class="absolute top-2 right-2 bg-primary text-on-primary font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">92% Match</span>
+</div>
+<div class="pt-1">
+<p class="font-label-sm text-label-sm text-secondary font-semibold uppercase tracking-wider">Central Library</p>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold truncate">Dell Laptop AC Adapter</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Turned in today at 11:30 AM</p>
+</div>
+</div>
+<!-- Item Card 2 -->
+<div class="bg-surface-container-low rounded-xl p-space-sm space-y-space-xs group hover:bg-surface-container transition-colors">
+<div class="relative w-full h-32 rounded-lg overflow-hidden bg-surface-container-highest">
+<img alt="Found USB-C Charger" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" data-alt="Found item photograph showing a heavy braided USB-C fast charging brick discovered in the Dept of CSE Seminar Hall seating aisle." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCziPigs_vi4ezdLYUrzix8cy3gTCxb-QLNlhJXTsaQvFKTAXUnmh9rxpjIhWD883vn1vpeg69-epHxtNiqPJkLElPowxN5nGYhlFT0ga8PSkMC2OnT0Q8o3dXJFMhYTZ_LJTV-FC9vyECvaDEcCeyih1QpRjEOAtf2GXMljU81ICenCFKv-tITkZopXl_L2sIPTr3c3aIkSKeG42ePOJ4Nx7lt3angyIj9eWFG1Tc"/>
+<span class="absolute top-2 right-2 bg-tertiary-container text-on-tertiary font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">78% Match</span>
+</div>
+<div class="pt-1">
+<p class="font-label-sm text-label-sm text-secondary font-semibold uppercase tracking-wider">Dept. CSE Hall</p>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold truncate">Black 65W Type-C Brick</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Turned in yesterday, 04:15 PM</p>
+</div>
+</div>
+<!-- Item Card 3 -->
+<div class="bg-surface-container-low rounded-xl p-space-sm space-y-space-xs group hover:bg-surface-container transition-colors">
+<div class="relative w-full h-32 rounded-lg overflow-hidden bg-surface-container-highest">
+<img alt="Found HP Charger" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" data-alt="Found item photograph showing black HP laptop charger with three pin Indian cable found at KBR Auditorium reception foyer." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCV0EBXvqjOcj2eny4XZysihjaTtE868_gRGZ184X19YDctDYqYz37OUaqH2PyDcyf_kxi3Q5KZpPd1siGZmxxqpEXmZ7gU8QbIE6dAa7Byw3Qbq59rQaoZ_hOKG8Z216-8fVKTMAT0iFE7ND_edYhWYBHR_swbKBEAFCVHCaTvTHCfXMd8P1udhBbKdfABCjx7BQBabVzae9JqlU90DxSug85ZvvDZDWpGygrwoBo"/>
+<span class="absolute top-2 right-2 bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm px-2 py-0.5 rounded-full font-bold">64% Match</span>
+</div>
+<div class="pt-1">
+<p class="font-label-sm text-label-sm text-secondary font-semibold uppercase tracking-wider">KBR Auditorium</p>
+<h4 class="font-title-md text-title-md text-on-surface font-semibold truncate">Black Power Adapter &amp; Cord</h4>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Turned in 2 days ago</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+    (function initReportForm() {
+      const dropZone = document.getElementById('dropZone');
+      const fileUpload = document.getElementById('fileUpload');
+      const reportForm = document.getElementById('lostReportForm');
+
+      if (dropZone && fileUpload) {
+        dropZone.addEventListener('click', () => fileUpload.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropZone.classList.add('bg-surface-container');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+          dropZone.classList.remove('bg-surface-container');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('bg-surface-container');
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            fileUpload.files = e.dataTransfer.files;
+          }
+        });
+      }
+
+      if (reportForm) {
+        reportForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const submitBtn = reportForm.querySelector('button[type="submit"]');
+          if (submitBtn) {
+            submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin">refresh</span><span>Processing AI Scanner...</span>';
+            setTimeout(() => {
+              submitBtn.innerHTML = '<span class="material-symbols-outlined text-[18px]">done</span><span>Report Registered!</span>';
+              submitBtn.classList.remove('bg-primary');
+              submitBtn.classList.add('bg-secondary');
+            }, 1200);
+          }
+        });
+      }
+    })();
+  </script>
+</div></main><footer class="w-full bg-surface-container-low text-on-surface-variant mt-auto"><div class="max-w-7xl mx-auto px-margin py-space-xl grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-space-xl"><div class="lg:col-span-2 space-y-space-md"><div class="flex items-center gap-space-sm"><img alt="CampusFind Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrD3QCVU0lpAKF8ebv8ld5KbcCqZEmRrdAcRL09HyQDXqI7PfeuU5dZWdFvBNcZM_Z8Jh_S6zd10n-1ocjM0NOcjXSpT0a4HSsDAPaPL6la8BMYQ39pcvs-tN31VgsmLKoAOoxhQ15IfA6A7qXWkhV0x4ZBhz3IEVMHQMR_TvxnpuNjDGE6O5gGxrsjoKF-ZTaCPFycNNFVdM0R71wpmBFh9vRW3rGI7upI_GnRQYxv2"/><span class="font-headline-sm text-headline-sm text-primary font-bold">CampusFind</span></div><p class="font-body-md text-body-md text-on-surface-variant max-w-sm">Dedicated AI-powered campus recovery initiative built by and for the students, faculty, and staff of Tezpur University. Enhancing community stewardship and reunification across campus departments.</p><div class="flex items-center gap-space-sm font-label-sm text-label-sm text-secondary"><span class="material-symbols-outlined text-[16px]">school</span><span>Napaam, Tezpur, Sonitpur, Assam 784028</span></div></div><div class="space-y-space-sm"><span class="font-title-md text-title-md text-on-surface block font-semibold">Explore</span><ul class="space-y-space-xs font-body-sm text-body-sm"><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="home" href="#">Home</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="lost-items" href="#">Lost Items Directory</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="found-items" href="#">Found Items Directory</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="ai-matches" href="#">AI Image Matcher</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="safety-guidelines" href="#">Safety Guidelines</a></li></ul></div><div class="space-y-space-sm"><span class="font-title-md text-title-md text-on-surface block font-semibold">Tezpur University</span><ul class="space-y-space-xs font-body-sm text-body-sm"><li><a class="hover:text-primary transition-colors" href="#">Central Library</a></li><li><a class="hover:text-primary transition-colors" href="#">Dean of Student Welfare (DSW)</a></li><li><a class="hover:text-primary transition-colors" href="#">Proctor's Office</a></li><li><a class="hover:text-primary transition-colors" href="#">Security Desk Gate 1 &amp; Gate 2</a></li><li><a class="hover:text-primary transition-colors" href="#">Campus Map</a></li></ul></div><div class="space-y-space-sm"><span class="font-title-md text-title-md text-on-surface block font-semibold">Legal &amp; Contact</span><ul class="space-y-space-xs font-body-sm text-body-sm"><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="privacy-policy" href="#">Privacy Policy</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="terms-of-service" href="#">Terms of Service</a></li><li data-nav-bound=""><a class="hover:text-primary transition-colors" data-path="report-abuse" href="#">Report Abuse</a></li><li class="pt-space-xs"><a class="text-secondary font-label-md text-label-md hover:underline flex items-center gap-1" href="mailto:lostfound@tezu.ernet.in"><span class="material-symbols-outlined text-[14px]">mail</span>lostfound@tezu.ernet.in</a></li></ul></div></div><div class="bg-surface-container py-space-md px-margin"><div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-space-sm font-label-sm text-label-sm text-on-surface-variant"><p>© 2025 CampusFind — Made with care for the Tezpur University Community. All handovers supervised via campus designated safety zones.</p><div class="flex items-center gap-space-md"><span class="flex items-center gap-1"><span class="material-symbols-outlined text-[14px] text-secondary">shield</span>Safe Exchange Protocol</span><span>Assam, India</span></div></div></div></footer></body></html>

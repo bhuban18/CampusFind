@@ -1,0 +1,6 @@
+{
+  "name": "CampusFind — Tezpur University Lost & Found",
+  "description": "AI-assisted lost and found recovery portal for the Tezpur University campus community in Napaam, Assam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,944 @@
+import React, { useEffect, useState } from 'react';
+import { ResilientImage } from '../components/ResilientImage';
+import {
+  CampusItem,
+  ContactRequest,
+  PageRoute,
+  PotentialMatchPair,
+  UserAccount,
+} from '../types';
+
+interface MatchReviewPageProps {
+  matches: PotentialMatchPair[];
+  items: CampusItem[];
+  users: UserAccount[];
+  contactRequests: ContactRequest[];
+  activeMatchId: string;
+  currentUser: UserAccount;
+  onSelectMatchId: (id: string) => void;
+  onNavigate: (
+    route: PageRoute,
+    opts?: { matchId?: string; itemId?: string }
+  ) => void;
+  onAcceptMatch: (matchId: string) => void;
+  onRejectMatch: (matchId: string) => void;
+  onSendContactRequest: (
+    matchId: string,
+    meetingLocation: string,
+    messageText: string
+  ) => void;
+  onMarkMatchReturned: (matchId: string) => void;
+  onUpdateMatch: (updated: PotentialMatchPair) => void;
+  onOpenAuth: () => void;
+  onZoomImage: (url: string, caption: string) => void;
+  onShowToast: (msg: string, tone?: 'success' | 'info' | 'error') => void;
+}
+
+const MEETING_LOCATIONS = [
+  'Central Library Ground Desk',
+  'Main Security Gate 1',
+  'DSW Administrative Wing',
+  'Students Activity Centre (SAC)',
+  'Department Office Counter',
+];
+
+export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
+  matches,
+  items,
+  users,
+  contactRequests,
+  activeMatchId,
+  currentUser,
+  onSelectMatchId,
+  onNavigate,
+  onAcceptMatch,
+  onRejectMatch,
+  onSendContactRequest,
+  onMarkMatchReturned,
+  onUpdateMatch,
+  onOpenAuth,
+  onZoomImage,
+  onShowToast,
+}) => {
+  const visibleMatches = matches.filter((m) => m.status !== 'rejected');
+  const rejectedCount = matches.filter((m) => m.status === 'rejected').length;
+
+  const activeMatch =
+    visibleMatches.find((m) => m.id === activeMatchId) || visibleMatches[0] || null;
+
+  const lostItem = activeMatch ? items.find((i) => i.id === activeMatch.lostItemId) : null;
+  const foundItem = activeMatch ? items.find((i) => i.id === activeMatch.foundItemId) : null;
+
+  const finderUser = activeMatch
+    ? users.find((u) => u.id === activeMatch.finderUserId)
+    : undefined;
+
+  const existingRequest = activeMatch
+    ? contactRequests.find((r) => r.matchId === activeMatch.id)
+    : undefined;
+
+  const [verifiedCheck, setVerifiedCheck] = useState(false);
+  const [meetingLocation, setMeetingLocation] = useState(MEETING_LOCATIONS[0]);
+  const [messageText, setMessageText] = useState('');
+  const [isEvaluating, setIsEvaluating] = useState(false);
+
+  useEffect(() => {
+    setVerifiedCheck(false);
+    if (lostItem && foundItem) {
+      setMessageText(
+        `Hi ${lostItem.reporterName}, I compared the photos and details for "${foundItem.title}" and believe it may match your lost "${lostItem.title}". Let's meet at ${MEETING_LOCATIONS[0]} to verify ownership details.`
+      );
+    }
+  }, [activeMatch?.id, lostItem?.id, foundItem?.id, lostItem?.reporterName, foundItem?.title, lostItem?.title]);
+
+  const handleRunGeminiRecheck = async () => {
+    if (!activeMatch || !lostItem || !foundItem) return;
+    setIsEvaluating(true);
+    try {
+      const response = await fetch('/api/evaluate-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lostItem: {
+            title: lostItem.title,
+            category: lostItem.category,
+            location: `${lostItem.location} (${lostItem.subLocation})`,
+            dateLabel: lostItem.dateLabel,
+            description: lostItem.description,
+          },
+          foundItem: {
+            title: foundItem.title,
+            category: foundItem.category,
+            location: `${foundItem.location} (${foundItem.subLocation})`,
+            dateLabel: foundItem.dateLabel,
+            description: foundItem.description,
+          },
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Gemini AI unavailable.');
+      }
+      onUpdateMatch({
+        ...activeMatch,
+        overallScore: data.overallScore,
+        scoreSummary: data.badgeText || activeMatch.scoreSummary,
+        aiMode: 'gemini-ai',
+        modelVersion: 'Gemini 4 Hydrogen VisionNet',
+        diagnostics: [
+          {
+            ...activeMatch.diagnostics[0],
+            score: data.shapeScore,
+            scoreLabel: `${data.shapeScore}% Confidence`,
+            reasoning: data.shapeReasoning,
+          },
+          {
+            ...activeMatch.diagnostics[1],
+            score: data.spatiotemporalScore,
+            scoreLabel: `${data.spatiotemporalScore}% Correlation`,
+            reasoning: data.spatiotemporalReasoning,
+          },
+          {
+            ...activeMatch.diagnostics[2],
+            score: data.textureScore,
+            scoreLabel: `${data.textureScore}% Alignment`,
+            reasoning: data.textureReasoning,
+          },
+        ],
+      });
+      onShowToast('Gemini AI match assessment updated.', 'success');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to run Gemini re-evaluation.';
+      onShowToast(msg, 'info');
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  if (!activeMatch || !lostItem || !foundItem) {
+    return (
+      <div className="max-w-4xl mx-auto px-margin-mobile sm:px-margin py-16 text-center space-y-4">
+        <div className="w-16 h-16 rounded-full bg-surface-container mx-auto flex items-center justify-center text-primary">
+          <span className="material-symbols-outlined text-[32px]">auto_awesome</span>
+        </div>
+        <h2 className="font-headline-md text-primary font-bold">
+          No Active Potential Matches Pending Review
+        </h2>
+        <p className="font-body-md text-on-surface-variant max-w-lg mx-auto">
+          {rejectedCount > 0
+            ? `${rejectedCount} dismissed match suggestion(s) have been hidden from active review. Submit a new Lost or Found report to trigger fresh AI matching.`
+            : 'Submit a new Lost or Found item report to compare against existing Tezpur University listings.'}
+        </p>
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('report-lost')}
+            className="px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+          >
+            Report Lost Item
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('report-found')}
+            className="px-5 py-2.5 rounded-xl bg-surface-container text-primary font-label-md font-semibold cursor-pointer"
+          >
+            Report Found Item
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isFinder = currentUser.id === activeMatch.finderUserId;
+  const isAdmin = currentUser.role === 'admin';
+  const canActAsFinder = isFinder || isAdmin;
+
+  return (
+    <div className="relative w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-space-lg space-y-space-lg">
+      {/* Top AI Disclaimer Banner */}
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-amber-50/90 via-emerald-50/70 to-surface-container-lowest p-space-md sm:p-space-lg shadow-sm">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md">
+          <div className="flex items-start gap-space-md">
+            <div className="shrink-0 w-11 h-11 rounded-xl bg-tertiary-fixed flex items-center justify-center text-tertiary shadow-sm">
+              <span className="material-symbols-outlined text-[24px]">auto_awesome</span>
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-space-xs flex-wrap">
+                <span className="font-title-md font-bold text-on-surface">
+                  AI Analysis: Potential Match Suggestion
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm font-semibold ${
+                    activeMatch.aiMode === 'gemini-ai'
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'bg-tertiary-fixed text-on-tertiary-fixed'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
+                  {activeMatch.aiMode === 'gemini-ai'
+                    ? 'Gemini Vision AI'
+                    : 'Demo Metadata / Seeded Match'}
+                </span>
+              </div>
+              <p className="font-body-sm text-on-surface-variant max-w-4xl">
+                The AI only identifies potential matches. It never confirms ownership and never
+                contacts anyone automatically. The finder reviews both photographs and decides
+                whether to contact the owner.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-space-xs self-end sm:self-center shrink-0">
+            <button
+              type="button"
+              onClick={handleRunGeminiRecheck}
+              disabled={isEvaluating}
+              className="font-label-sm bg-primary text-on-primary hover:bg-primary-container px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              <span
+                className={`material-symbols-outlined text-[15px] ${
+                  isEvaluating ? 'animate-spin' : ''
+                }`}
+              >
+                {isEvaluating ? 'refresh' : 'neurology'}
+              </span>
+              <span>{isEvaluating ? 'Evaluating...' : 'Re-evaluate with Gemini'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Match Queue Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-container-low p-2.5 rounded-2xl">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-label-md text-on-surface-variant px-2">Active Match Queue:</span>
+          {visibleMatches.map((m) => {
+            const active = m.id === activeMatch.id;
+            const mLost = items.find((i) => i.id === m.lostItemId);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onSelectMatchId(m.id)}
+                className={`px-3.5 py-1.5 rounded-xl font-label-md transition-all cursor-pointer flex items-center gap-2 tabular-nums ${
+                  active
+                    ? 'bg-primary text-on-primary shadow-sm'
+                    : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <span>
+                  #{m.id} • {mLost?.title.split(' ').slice(0, 2).join(' ') || 'Item'}
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    active
+                      ? 'bg-secondary-container text-on-secondary-container'
+                      : 'bg-surface-container text-primary'
+                  }`}
+                >
+                  {m.overallScore}%
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {rejectedCount > 0 && (
+          <span className="font-label-sm text-outline px-2">
+            {rejectedCount} rejected match(es) hidden
+          </span>
+        )}
+      </div>
+
+      {/* Header & Breadcrumbs */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-space-md">
+        <div className="space-y-space-xs">
+          <div className="flex items-center gap-2 font-label-md text-on-surface-variant">
+            <button
+              type="button"
+              onClick={() => onNavigate('dashboard')}
+              className="hover:text-primary transition-colors cursor-pointer"
+            >
+              Dashboard
+            </button>
+            <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+            <span>AI Matches</span>
+            <span className="material-symbols-outlined text-[14px]">chevron_right</span>
+            <span className="text-primary font-semibold">Match #{activeMatch.id}</span>
+          </div>
+          <h1 className="font-headline-lg md:font-display-lg font-bold text-on-surface tracking-tight">
+            {activeMatch.headline}
+          </h1>
+          <p className="font-body-md text-on-surface-variant flex items-center gap-2">
+            <span className="material-symbols-outlined text-secondary text-[18px]">
+              location_on
+            </span>
+            <span>{activeMatch.subtitleLocation}</span>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-space-sm shrink-0">
+          <span className="font-label-sm text-on-surface-variant">
+            Session ID:{' '}
+            <code className="text-primary font-bold font-mono">{activeMatch.sessionId}</code>
+          </span>
+          <span className="px-3 py-1 rounded-full bg-surface-container text-primary font-label-sm font-bold uppercase">
+            {activeMatch.status}
+          </span>
+        </div>
+      </div>
+
+      {/* Main Comparison Split View */}
+      <div className="relative bg-surface-container-lowest rounded-3xl p-space-md sm:p-space-xl shadow-[0_4px_24px_-2px_rgba(19,78,63,0.08)]">
+        {/* Desktop Floating Score Circle */}
+        <div className="hidden lg:flex flex-col items-center justify-center absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
+          <div className="bg-surface-container-lowest p-2 rounded-full shadow-[0_12px_32px_-4px_rgba(19,78,63,0.18)]">
+            <div className="relative w-28 h-28 rounded-full bg-gradient-to-tr from-primary to-secondary flex flex-col items-center justify-center text-on-primary text-center p-2 shadow-inner tabular-nums">
+              <span className="font-headline-lg font-extrabold leading-none tracking-tight">
+                {activeMatch.overallScore}%
+              </span>
+              <span className="font-label-sm uppercase tracking-wider text-secondary-container mt-0.5">
+                Match
+              </span>
+            </div>
+          </div>
+          <div className="bg-surface-container-low/95 backdrop-blur-md px-3 py-1 rounded-full text-on-surface text-center mt-2 shadow-sm font-label-sm font-semibold max-w-[180px]">
+            {activeMatch.scoreSummary}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-xl relative">
+          {/* Left Column: Reported Lost Item */}
+          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-space-md sm:p-space-lg rounded-2xl relative">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container text-on-error-container font-label-sm font-bold uppercase tracking-wider">
+                <span className="w-2 h-2 rounded-full bg-error" />
+                Reported Lost Item
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('item-details', { itemId: lostItem.id })}
+                className="font-label-sm text-primary hover:underline font-mono cursor-pointer"
+              >
+                Log Ref: {lostItem.refCode} →
+              </button>
+            </div>
+
+            <div className="relative group rounded-xl overflow-hidden aspect-[4/3] bg-surface-container">
+              <ResilientImage
+                src={lostItem.imageUrl}
+                alt={lostItem.title}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                fallbackTitle={lostItem.title}
+              />
+              <div className="absolute bottom-3 left-3 bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px]">person</span>
+                <span>
+                  {lostItem.reporterName} ({lostItem.reporterMeta})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onZoomImage(lostItem.imageUrl, `Lost: ${lostItem.title} (${lostItem.refCode})`)
+                }
+                title="Zoom in"
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+              </button>
+            </div>
+
+            <div className="space-y-space-sm pt-space-xs">
+              <div>
+                <h2 className="font-headline-sm font-bold text-on-surface">{lostItem.title}</h2>
+                <span className="font-label-md text-secondary font-medium">
+                  Category: {lostItem.category}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-space-sm font-body-sm">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                  <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                    Reported Lost At
+                  </span>
+                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5">
+                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                      pin_drop
+                    </span>
+                    <span className="truncate">{lostItem.location}</span>
+                  </span>
+                  <span className="text-on-surface-variant text-label-sm block">
+                    {lostItem.subLocation}
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                  <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                    Date &amp; Time
+                  </span>
+                  <span className="font-title-md font-semibold text-on-surface block mt-0.5">
+                    {lostItem.reportedDate}
+                  </span>
+                  <span className="text-on-surface-variant text-label-sm block">
+                    {lostItem.dateLabel}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-surface-container-lowest p-space-sm rounded-xl space-y-1">
+                <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                  Owner Description
+                </span>
+                <p className="font-body-sm text-on-surface">{lostItem.description}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Center Score Bar */}
+          <div className="flex lg:hidden items-center justify-center my-space-xs">
+            <div className="w-full bg-gradient-to-r from-primary-container to-secondary p-space-md rounded-2xl text-on-primary flex items-center justify-between">
+              <div className="flex items-center gap-3 tabular-nums">
+                <span className="text-headline-md font-extrabold">{activeMatch.overallScore}%</span>
+                <div className="flex flex-col">
+                  <span className="font-label-sm uppercase tracking-wider font-semibold">
+                    AI Match Suggestion
+                  </span>
+                  <span className="font-body-sm opacity-90">{activeMatch.scoreSummary}</span>
+                </div>
+              </div>
+              <span className="material-symbols-outlined text-[28px] text-secondary-container">
+                auto_awesome
+              </span>
+            </div>
+          </div>
+
+          {/* Right Column: Reported Found Item */}
+          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-space-md sm:p-space-lg rounded-2xl relative">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm font-bold uppercase tracking-wider">
+                <span className="w-2 h-2 rounded-full bg-secondary" />
+                Reported Found Item
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('item-details', { itemId: foundItem.id })}
+                className="font-label-sm text-primary hover:underline font-mono cursor-pointer"
+              >
+                Log Ref: {foundItem.refCode} →
+              </button>
+            </div>
+
+            <div className="relative group rounded-xl overflow-hidden aspect-[4/3] bg-surface-container">
+              <ResilientImage
+                src={foundItem.imageUrl}
+                alt={foundItem.title}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                fallbackTitle={foundItem.title}
+              />
+              <div className="absolute bottom-3 left-3 bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px]">badge</span>
+                <span>
+                  {foundItem.reporterName} ({foundItem.reporterMeta})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onZoomImage(foundItem.imageUrl, `Found: ${foundItem.title} (${foundItem.refCode})`)
+                }
+                title="Zoom in"
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+              </button>
+            </div>
+
+            <div className="space-y-space-sm pt-space-xs">
+              <div>
+                <h2 className="font-headline-sm font-bold text-on-surface">{foundItem.title}</h2>
+                <span className="font-label-md text-secondary font-medium">
+                  Category: {foundItem.category}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-space-sm font-body-sm">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                  <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                    Recovered Location
+                  </span>
+                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5">
+                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                      pin_drop
+                    </span>
+                    <span className="truncate">{foundItem.location}</span>
+                  </span>
+                  <span className="text-on-surface-variant text-label-sm block">
+                    {foundItem.subLocation}
+                  </span>
+                </div>
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                  <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                    Date &amp; Time
+                  </span>
+                  <span className="font-title-md font-semibold text-on-surface block mt-0.5">
+                    {foundItem.reportedDate}
+                  </span>
+                  <span className="text-on-surface-variant text-label-sm block">
+                    {foundItem.dateLabel}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-surface-container-lowest p-space-sm rounded-xl space-y-1">
+                <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
+                  Finder Notes
+                </span>
+                <p className="font-body-sm text-on-surface">{foundItem.description}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Diagnostics & Protocol */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-space-lg">
+        <div className="lg:col-span-2 bg-surface-container-lowest rounded-3xl p-space-lg space-y-space-md shadow-sm">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary text-[22px]">
+                psychology
+              </span>
+              <h3 className="font-headline-sm font-bold text-on-surface">
+                AI Feature &amp; Context Comparison
+              </h3>
+            </div>
+            <span className="text-on-surface-variant font-label-sm">
+              {activeMatch.modelVersion}
+            </span>
+          </div>
+
+          <p className="font-body-sm text-on-surface-variant bg-surface-container-low/60 p-3 rounded-xl">
+            <strong>Match Summary:</strong> {activeMatch.explanation}
+          </p>
+
+          <div className="space-y-space-md">
+            {activeMatch.diagnostics.map((diag) => (
+              <div
+                key={diag.id}
+                className="bg-surface-container-low/50 p-space-md rounded-2xl space-y-2"
+              >
+                <div className="flex items-center justify-between font-label-md">
+                  <span className="text-on-surface font-semibold flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                      {diag.icon}
+                    </span>
+                    <span>{diag.title}</span>
+                  </span>
+                  <span className="text-secondary font-bold font-mono tabular-nums">
+                    {diag.scoreLabel}
+                  </span>
+                </div>
+                <div className="w-full bg-surface-container h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-secondary h-full rounded-full transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(0, diag.score))}%` }}
+                  />
+                </div>
+                <p className="font-body-sm text-on-surface-variant">{diag.reasoning}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-primary-container text-on-primary rounded-3xl p-space-lg flex flex-col justify-between space-y-space-md shadow-sm">
+          <div className="space-y-space-sm">
+            <div className="w-10 h-10 rounded-xl bg-on-primary/10 flex items-center justify-center">
+              <span className="material-symbols-outlined text-secondary-fixed text-[24px]">
+                gavel
+              </span>
+            </div>
+            <h3 className="font-title-md font-bold text-on-primary">
+              Finder-Initiated Verification Protocol
+            </h3>
+            <p className="font-body-sm text-on-primary-container leading-relaxed">
+              Personal phone numbers and email addresses are never shown publicly. Only the finder
+              can accept this suggestion and initiate contact with the owner.
+            </p>
+            <ul className="space-y-2 pt-2 text-on-primary-container font-body-sm">
+              <li className="flex items-start gap-2">
+                <span className="material-symbols-outlined text-secondary-fixed text-[18px] shrink-0">
+                  check_circle
+                </span>
+                <span>1. Finder receives notification &amp; compares both photographs.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="material-symbols-outlined text-secondary-fixed text-[18px] shrink-0">
+                  check_circle
+                </span>
+                <span>2. Finder accepts match &amp; sends campus handover message.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="material-symbols-outlined text-secondary-fixed text-[18px] shrink-0">
+                  check_circle
+                </span>
+                <span>3. Physical verification &amp; Mark as Returned closes both listings.</span>
+              </li>
+            </ul>
+          </div>
+          <div className="pt-space-sm">
+            <div className="bg-on-primary/10 p-3 rounded-xl flex items-center gap-2">
+              <span className="material-symbols-outlined text-secondary-fixed text-[20px]">
+                admin_panel_settings
+              </span>
+              <span className="font-label-sm text-on-primary leading-tight">
+                Designated Finder: {finderUser?.name || foundItem.reporterName}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Finder Decision & Contact Owner Workflow Panel */}
+      <div className="bg-surface-container-lowest rounded-3xl p-space-lg sm:p-space-xl shadow-md space-y-space-lg">
+        <div className="border-b border-surface-container pb-space-md flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-headline-md font-bold text-on-surface">
+              Finder Decision &amp; Owner Contact Workflow
+            </h3>
+            <p className="font-body-md text-on-surface-variant">
+              Assigned Finder: <strong>{finderUser?.name || foundItem.reporterName}</strong> •
+              Current Status: <strong className="uppercase">{activeMatch.status}</strong>
+            </p>
+          </div>
+          {!canActAsFinder && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="px-4 py-2 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md font-semibold hover:bg-tertiary-fixed-dim cursor-pointer shrink-0"
+            >
+              Switch Demo User to Finder
+            </button>
+          )}
+        </div>
+
+        {!canActAsFinder ? (
+          <div className="rounded-2xl bg-surface-container-low p-space-lg flex items-start gap-3">
+            <span className="material-symbols-outlined text-secondary text-[24px] shrink-0">
+              lock_person
+            </span>
+            <div className="space-y-1">
+              <h4 className="font-title-md font-bold text-on-surface">
+                Awaiting Finder Review ({finderUser?.name || foundItem.reporterName})
+              </h4>
+              <p className="font-body-sm text-on-surface-variant">
+                You are currently signed in as <strong>{currentUser.name}</strong>. Under
+                CampusFind&apos;s privacy workflow, only the finder who reported the found item can
+                confirm whether this potential match looks right and contact the owner. Use{' '}
+                <strong>Switch Demo User</strong> in the header to test as{' '}
+                <strong>{finderUser?.name || foundItem.reporterName}</strong>.
+              </p>
+            </div>
+          </div>
+        ) : activeMatch.status === 'pending' ? (
+          <div className="space-y-space-md max-w-3xl">
+            <label className="flex items-start gap-space-sm cursor-pointer select-none group">
+              <input
+                type="checkbox"
+                checked={verifiedCheck}
+                onChange={(e) => setVerifiedCheck(e.target.checked)}
+                className="mt-1 w-5 h-5 rounded text-primary focus:ring-primary accent-primary cursor-pointer"
+              />
+              <span className="font-body-md text-on-surface group-hover:text-primary transition-colors">
+                I have compared both item photographs, categories, locations, and descriptions, and
+                confirm I will verify unique identifying features before handover.
+              </span>
+            </label>
+
+            <div className="flex flex-wrap items-center gap-space-sm pt-space-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!verifiedCheck) {
+                    onShowToast(
+                      'Please check the visual comparison confirmation box first.',
+                      'error'
+                    );
+                    return;
+                  }
+                  onAcceptMatch(activeMatch.id);
+                }}
+                className="bg-primary text-on-primary hover:bg-primary-container px-space-xl py-3 rounded-xl font-label-lg font-bold flex items-center gap-space-xs shadow-md transition-all cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">check_circle</span>
+                <span>Accept Potential Match</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onRejectMatch(activeMatch.id)}
+                className="text-error bg-error-container/30 hover:bg-error-container/60 px-space-lg py-3 rounded-xl font-label-lg font-semibold flex items-center gap-space-xs transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+                <span>Reject Match</span>
+              </button>
+            </div>
+          </div>
+        ) : activeMatch.status === 'accepted' ? (
+          <div className="space-y-4 max-w-3xl">
+            <div className="rounded-xl bg-secondary-container/40 text-on-secondary-container px-4 py-3 font-body-sm font-semibold flex items-center gap-2">
+              <span className="material-symbols-outlined text-[20px]">check_circle</span>
+              <span>
+                Match accepted! Now send a safe handover contact request to the owner (
+                {lostItem.reporterName}).
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-surface-container-low rounded-xl p-3.5">
+                <span className="font-label-sm text-on-surface-variant block">Lost Item</span>
+                <strong className="font-title-md text-on-surface">{lostItem.title}</strong>
+              </div>
+              <div className="bg-surface-container-low rounded-xl p-3.5">
+                <span className="font-label-sm text-on-surface-variant block">Found Item</span>
+                <strong className="font-title-md text-on-surface">{foundItem.title}</strong>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="meetingLocation"
+                className="font-label-lg text-on-surface block mb-1.5"
+              >
+                Suggested Campus Meeting Location *
+              </label>
+              <select
+                id="meetingLocation"
+                value={meetingLocation}
+                onChange={(e) => setMeetingLocation(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm cursor-pointer"
+              >
+                {MEETING_LOCATIONS.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="contactMsg" className="font-label-lg text-on-surface block mb-1.5">
+                Message to Owner (No personal phone/email exposed) *
+              </label>
+              <textarea
+                id="contactMsg"
+                rows={3}
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!messageText.trim()) {
+                    onShowToast('Please enter a message for the owner.', 'error');
+                    return;
+                  }
+                  onSendContactRequest(activeMatch.id, meetingLocation, messageText.trim());
+                }}
+                className="bg-primary text-on-primary hover:bg-primary-container px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">mail</span>
+                <span>Contact Owner &amp; Arrange Handover</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onRejectMatch(activeMatch.id)}
+                className="text-error hover:bg-error-container/40 px-4 py-3 rounded-xl font-label-md font-semibold cursor-pointer"
+              >
+                Cancel / Reject Match
+              </button>
+            </div>
+          </div>
+        ) : activeMatch.status === 'contacted' ? (
+          <div className="space-y-4 max-w-3xl">
+            <div className="rounded-xl bg-primary-fixed text-on-primary-fixed p-4 space-y-2">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <span className="font-title-md font-bold flex items-center gap-2">
+                  <span className="material-symbols-outlined">mark_email_read</span>
+                  <span>Contact Request Sent to Owner</span>
+                </span>
+                <span className="font-label-sm px-2.5 py-0.5 rounded-full bg-surface-container-lowest text-primary font-semibold">
+                  Meeting Point: {existingRequest?.meetingLocation || meetingLocation}
+                </span>
+              </div>
+              {existingRequest?.messages.map((m) => (
+                <p key={m.id} className="font-body-sm bg-surface-container-lowest/70 p-3 rounded-xl">
+                  <strong>{m.senderName}:</strong> {m.text}
+                </p>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onMarkMatchReturned(activeMatch.id)}
+                className="bg-secondary text-on-secondary hover:bg-primary px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">task_alt</span>
+                <span>Mark as Returned (Complete Handover)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="bg-surface-container text-primary px-5 py-3 rounded-xl font-label-md font-semibold hover:bg-surface-container-high cursor-pointer"
+              >
+                Open Contact Requests in Dashboard
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-secondary-container/40 text-on-secondary-container p-5 flex items-center justify-between flex-wrap gap-3">
+            <div className="flex items-center gap-3">
+              <span className="material-symbols-outlined text-[28px]">verified</span>
+              <div>
+                <h4 className="font-title-md font-bold">Item Successfully Returned</h4>
+                <p className="font-body-sm">
+                  Both lost and found reports are marked as Returned and archived from active
+                  listings. Duplicate claims are prevented.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('dashboard')}
+              className="px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+            >
+              View in Dashboard
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Designated Safe Handover Zones */}
+      <div className="space-y-space-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-xs">
+          <div>
+            <h4 className="font-title-md font-bold text-on-surface">
+              Designated Safe Handover Zones at Tezpur University
+            </h4>
+            <p className="font-body-sm text-on-surface-variant">
+              Official safe handover checkpoints supervised by campus security or library staff.
+            </p>
+          </div>
+          <span className="font-label-sm text-secondary font-semibold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px]">lock</span>
+            <span>CCTV Monitored Checkpoints</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-space-md">
+          <div className="bg-surface-container-lowest p-space-md rounded-2xl flex flex-col justify-between space-y-space-sm shadow-sm">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 text-primary font-label-md font-bold">
+                  <span className="material-symbols-outlined text-[18px]">local_library</span>
+                  <span>Central Library Counter</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm font-semibold">
+                  Recommended
+                </span>
+              </div>
+              <p className="font-body-sm text-on-surface-variant">
+                Main Ground Floor Circulation Desk. Supervised by shift librarians.
+              </p>
+            </div>
+            <div className="pt-space-xs flex items-center justify-between font-label-sm text-on-surface-variant">
+              <span>Hours: 9:00 AM – 6:00 PM</span>
+              <span className="text-secondary font-medium">Central Campus</span>
+            </div>
+          </div>
+
+          <div className="bg-surface-container-lowest p-space-md rounded-2xl flex flex-col justify-between space-y-space-sm shadow-sm">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 text-primary font-label-md font-bold">
+                  <span className="material-symbols-outlined text-[18px]">security</span>
+                  <span>Main Security Gate 1</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm">
+                  24/7 Desk
+                </span>
+              </div>
+              <p className="font-body-sm text-on-surface-variant">
+                Campus Main Entrance Security Outpost. Physical locker available for custody.
+              </p>
+            </div>
+            <div className="pt-space-xs flex items-center justify-between font-label-sm text-on-surface-variant">
+              <span>Hours: 24 Hours Open</span>
+              <span>Staff Duty Guard</span>
+            </div>
+          </div>
+
+          <div className="bg-surface-container-lowest p-space-md rounded-2xl flex flex-col justify-between space-y-space-sm shadow-sm">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 text-primary font-label-md font-bold">
+                  <span className="material-symbols-outlined text-[18px]">account_balance</span>
+                  <span>DSW Administrative Wing</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm">
+                  Official
+                </span>
+              </div>
+              <p className="font-body-sm text-on-surface-variant">
+                Dean of Students Welfare Reception. Ideal for IDs, wallets, or laptops.
+              </p>
+            </div>
+            <div className="pt-space-xs flex items-center justify-between font-label-sm text-on-surface-variant">
+              <span>Hours: 9:30 AM – 5:00 PM</span>
+              <span>Weekdays</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
