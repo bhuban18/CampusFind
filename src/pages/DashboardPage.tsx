@@ -26,8 +26,8 @@ interface DashboardPageProps {
   onReplyContactRequest: (requestId: string, text: string) => void;
   onMarkRequestReturned: (requestId: string) => void;
   onDeleteItem: (itemId: string) => void;
-  onChangeEmail: (newEmail: string) => Promise<{ previewVerificationLink?: string; message: string }>;
-  onVerifyEmailToken: (token: string) => Promise<void>;
+  onChangeEmail: (newEmail: string) => Promise<{ email: string; message: string }>;
+  onVerifyEmailChangeOtp: (email: string, otp: string) => Promise<void>;
   onOpenAuth: () => void;
   onOpenInfoModal: (topic: string) => void;
 }
@@ -44,7 +44,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onMarkRequestReturned,
   onDeleteItem,
   onChangeEmail,
-  onVerifyEmailToken,
+  onVerifyEmailChangeOtp,
   onOpenAuth,
   onOpenInfoModal,
 }) => {
@@ -56,7 +56,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [newEmailInput, setNewEmailInput] = useState('');
   const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
-  const [emailChangeVerifyLink, setEmailChangeVerifyLink] = useState<string | null>(null);
+  const [pendingChangedEmail, setPendingChangedEmail] = useState<string | null>(null);
+  const [emailChangeOtp, setEmailChangeOtp] = useState('');
   const [emailChangeBusy, setEmailChangeBusy] = useState(false);
 
   const myItems = useMemo(
@@ -335,7 +336,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 >
                   Found Items
                 </button>
-                {currentUser.role === 'admin' && (
+                {(currentUser.role === 'admin' || currentUser.role === 'super_admin') && (
                   <button
                     type="button"
                     onClick={() => onNavigate('admin')}
@@ -477,7 +478,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   >
                     Report Found
                   </button>
-                  {currentUser.role === 'admin' && (
+                  {(currentUser.role === 'admin' || currentUser.role === 'super_admin') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1141,87 +1142,110 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               </div>
 
-              {currentUser.role !== 'admin' && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    setEmailChangeError(null);
-                    setEmailChangeVerifyLink(null);
-                    const check = validateTezuEmail(newEmailInput);
-                    if (!check.valid) {
-                      setEmailChangeError(TEZU_EMAIL_ERROR_MESSAGE);
-                      return;
-                    }
-                    setEmailChangeBusy(true);
-                    try {
-                      const res = await onChangeEmail(check.normalizedEmail);
-                      setEmailChangeVerifyLink(res.previewVerificationLink || null);
-                      setNewEmailInput('');
-                    } catch (err: unknown) {
-                      setEmailChangeError(
-                        err instanceof Error ? err.message : 'Unable to update email.'
-                      );
-                    } finally {
-                      setEmailChangeBusy(false);
-                    }
-                  }}
-                  noValidate
-                  className="bg-surface-container-low rounded-xl p-4 space-y-3"
-                >
-                  <h4 className="font-title-md text-on-surface font-bold">
-                    Update Institutional Email Address
-                  </h4>
-                  <p className="font-body-sm text-on-surface-variant">
-                    Only <strong>@tezu.ac.in</strong> addresses are permitted. Updating your email
-                    requires verifying the new address before continuing.
-                  </p>
-                  {emailChangeError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-error-container text-on-error-container px-3 py-2 font-body-sm font-medium"
-                    >
-                      {emailChangeError}
-                    </div>
-                  )}
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="email"
-                      value={newEmailInput}
-                      onChange={(e) => setNewEmailInput(e.target.value)}
-                      placeholder="newname@tezu.ac.in"
-                      className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-body-sm"
-                    />
-                    <button
-                      type="submit"
-                      disabled={emailChangeBusy}
-                      className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
-                    >
-                      {emailChangeBusy ? 'Updating...' : 'Change & Verify'}
-                    </button>
-                  </div>
-                  {emailChangeVerifyLink && (
-                    <div className="rounded-xl bg-tertiary-fixed/50 p-3 space-y-2">
-                      <p className="font-body-sm text-on-tertiary-fixed font-medium">
-                        Your new @tezu.ac.in email must be verified before your session continues:
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            const t = new URL(emailChangeVerifyLink).searchParams.get('verifyToken');
-                            if (t) void onVerifyEmailToken(t);
-                            setEmailChangeVerifyLink(null);
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+              {currentUser.role !== 'super_admin' && (
+                <div className="bg-surface-container-low rounded-xl p-4 space-y-3">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setEmailChangeError(null);
+                      const check = validateTezuEmail(newEmailInput);
+                      if (!check.valid) {
+                        setEmailChangeError(TEZU_EMAIL_ERROR_MESSAGE);
+                        return;
+                      }
+                      setEmailChangeBusy(true);
+                      try {
+                        const res = await onChangeEmail(check.normalizedEmail);
+                        setPendingChangedEmail(res.email);
+                        setEmailChangeOtp('');
+                        setNewEmailInput('');
+                      } catch (err: unknown) {
+                        setEmailChangeError(
+                          err instanceof Error ? err.message : 'Unable to update email.'
+                        );
+                      } finally {
+                        setEmailChangeBusy(false);
+                      }
+                    }}
+                    noValidate
+                    className="space-y-3"
+                  >
+                    <h4 className="font-title-md text-on-surface font-bold">
+                      Update Institutional Email Address
+                    </h4>
+                    <p className="font-body-sm text-on-surface-variant">
+                      Only <strong>@tezu.ac.in</strong> addresses are permitted. Updating your email
+                      sends a 6-digit OTP to verify the new address before continuing.
+                    </p>
+                    {emailChangeError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl bg-error-container text-on-error-container px-3 py-2 font-body-sm font-medium"
                       >
-                        Verify New Email Now
+                        {emailChangeError}
+                      </div>
+                    )}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="email"
+                        value={newEmailInput}
+                        onChange={(e) => setNewEmailInput(e.target.value)}
+                        placeholder="newname@tezu.ac.in"
+                        className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-body-sm"
+                      />
+                      <button
+                        type="submit"
+                        disabled={emailChangeBusy}
+                        className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {emailChangeBusy ? 'Updating...' : 'Change & Send OTP'}
                       </button>
                     </div>
+                  </form>
+                  {pendingChangedEmail && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setEmailChangeError(null);
+                        setEmailChangeBusy(true);
+                        try {
+                          await onVerifyEmailChangeOtp(pendingChangedEmail, emailChangeOtp);
+                          setPendingChangedEmail(null);
+                          setEmailChangeOtp('');
+                        } catch (err: unknown) {
+                          setEmailChangeError(
+                            err instanceof Error ? err.message : 'Unable to verify OTP.'
+                          );
+                        } finally {
+                          setEmailChangeBusy(false);
+                        }
+                      }}
+                      className="rounded-xl bg-tertiary-fixed/50 p-3 space-y-2"
+                    >
+                      <p className="font-body-sm text-on-tertiary-fixed font-medium">
+                        Enter the 6-digit OTP sent to <strong>{pendingChangedEmail}</strong>:
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          value={emailChangeOtp}
+                          onChange={(e) => setEmailChangeOtp(e.target.value)}
+                          placeholder="6-digit OTP"
+                          className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-mono font-body-sm"
+                        />
+                        <button
+                          type="submit"
+                          disabled={emailChangeBusy}
+                          className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          Verify New Email
+                        </button>
+                      </div>
+                    </form>
                   )}
-                </form>
+                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-3">

@@ -56,7 +56,10 @@ export const ItemDetailsPage: React.FC<ItemDetailsPageProps> = ({
     );
   }
 
-  const canModify = currentUser.id === item.reporterId || currentUser.role === 'admin';
+  const canModify =
+    currentUser.id === item.reporterId ||
+    currentUser.role === 'admin' ||
+    currentUser.role === 'super_admin';
   const relatedMatches = matches.filter(
     (m) =>
       (m.lostItemId === item.id || m.foundItemId === item.id) && m.status !== 'rejected'
@@ -294,7 +297,6 @@ export const ItemDetailsPage: React.FC<ItemDetailsPageProps> = ({
                         type="button"
                         onClick={() => {
                           onDeleteItem(item.id);
-                          onShowToast('Report removed.', 'info');
                           onNavigate('dashboard');
                         }}
                         className="min-h-[44px] px-4 py-2 rounded-xl bg-error-container/40 text-error font-label-md font-semibold hover:bg-error-container/70 cursor-pointer"

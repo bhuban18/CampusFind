@@ -5,19 +5,16 @@ import {
   WOMENS_HOSTELS,
 } from '../data/campusZones';
 import {
+  completeRegistration,
+  confirmPasswordReset,
   fetchRegisterChallenge,
   loginTezuAccount,
-  registerTezuAccount,
-  resendVerificationLink,
-  setupInitialAdmin,
-  verifyInstitutionalEmail,
+  requestPasswordResetOtp,
+  requestRegistrationOtp,
+  verifyRegistrationOtp,
 } from '../services/auth';
 import { UserAccount } from '../types';
-import {
-  INITIAL_ADMIN_EMAIL,
-  TEZU_EMAIL_ERROR_MESSAGE,
-  validateTezuEmail,
-} from '../utils/emailValidation';
+import { TEZU_EMAIL_ERROR_MESSAGE, validateTezuEmail } from '../utils/emailValidation';
 
 interface ZoomModalProps {
   image: { url: string; caption: string } | null;
@@ -65,9 +62,13 @@ interface AuthModalProps {
   open: boolean;
   initialTab?: 'login' | 'register';
   currentUser: UserAccount | null;
-  adminSetupRequired: boolean;
   onClose: () => void;
-  onAuthenticated: (token: string, user: UserAccount, message?: string) => void;
+  onAuthenticated: (
+    token: string,
+    user: UserAccount,
+    message?: string,
+    refreshToken?: string
+  ) => void;
   onSignOut: () => void;
 }
 
@@ -75,37 +76,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   initialTab = 'login',
   currentUser,
-  adminSetupRequired,
   onClose,
   onAuthenticated,
   onSignOut,
 }) => {
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
+  const [loginMode, setLoginMode] = useState<'signin' | 'forgot-request' | 'forgot-confirm'>(
+    'signin'
+  );
 
-  // Login state
+  // Login & Password Reset state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
 
-  // Admin first-run setup state
-  const [showAdminSetup, setShowAdminSetup] = useState(false);
-  const [adminPassword, setAdminPassword] = useState('');
-
-  // Registration state
+  // Verified-First 3-Step Registration state
+  const [regStep, setRegStep] = useState<'email' | 'otp' | 'profile'>('email');
+  const [regEmail, setRegEmail] = useState('');
+  const [regOtp, setRegOtp] = useState('');
+  const [verifiedEmailGrant, setVerifiedEmailGrant] = useState('');
   const [regName, setRegName] = useState('');
   const [regRollNo, setRegRollNo] = useState('');
   const [regDepartment, setRegDepartment] = useState('B.Tech Computer Science & Engineering');
   const [regHostel, setRegHostel] = useState(DEFAULT_REGISTRATION_HOSTEL);
-  const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
   const [challengeQuestion, setChallengeQuestion] = useState('');
   const [challengeAnswer, setChallengeAnswer] = useState('');
   const [challengeLoading, setChallengeLoading] = useState(false);
-
-  // Pending Verification state
-  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
-  const [verificationLink, setVerificationLink] = useState<string | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
@@ -129,27 +130,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     if (open) {
       setTab(initialTab);
-      setShowAdminSetup(false);
+      setLoginMode('signin');
       setErrorMsg(null);
+      setInfoMsg(null);
     }
   }, [open, initialTab]);
 
   useEffect(() => {
-    if (open && tab === 'register') {
+    if (open && tab === 'register' && regStep === 'email') {
       void loadChallenge();
     }
-  }, [open, tab, loadChallenge]);
+  }, [open, tab, regStep, loadChallenge]);
 
   if (!open) return null;
-
-  const extractTokenFromLink = (link: string): string => {
-    try {
-      const parsed = new URL(link);
-      return parsed.searchParams.get('verifyToken') || '';
-    } catch {
-      return '';
-    }
-  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,24 +158,77 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setBusy(true);
     try {
       const res = await loginTezuAccount(check.normalizedEmail, loginPassword);
-      onAuthenticated(res.token, res.user, `Signed in as ${res.user.name} (${res.user.email})`);
+      onAuthenticated(
+        res.token,
+        res.user,
+        `Signed in as ${res.user.name} (${res.user.email})`,
+        res.refreshToken
+      );
       setLoginPassword('');
       onClose();
     } catch (err: unknown) {
       const typed = err as Error & { code?: string };
-      if (typed.code === 'ADMIN_SETUP_REQUIRED') {
-        setShowAdminSetup(true);
-      }
-      if (typed.code === 'EMAIL_NOT_VERIFIED') {
-        setPendingEmail(check.normalizedEmail);
-      }
       setErrorMsg(typed.message || 'Unable to sign in.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handleRequestPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    const check = validateTezuEmail(resetEmail);
+    if (!check.valid) {
+      setErrorMsg(TEZU_EMAIL_ERROR_MESSAGE);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await requestPasswordResetOtp(check.normalizedEmail);
+      setResetEmail(res.email);
+      setInfoMsg(res.message);
+      setLoginMode('forgot-confirm');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to send password recovery OTP.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    if (!/^\d{6,8}$/.test(resetOtp.trim())) {
+      setErrorMsg('Please enter the 6-digit recovery OTP sent to your @tezu.ac.in email.');
+      return;
+    }
+    if (resetNewPassword.length < 8) {
+      setErrorMsg('New password must be at least 8 characters long.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await confirmPasswordReset(resetEmail, resetOtp.trim(), resetNewPassword);
+      setInfoMsg(res.message);
+      setLoginEmail(resetEmail);
+      setResetOtp('');
+      setResetNewPassword('');
+      setLoginMode('signin');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Registration Step 1: Send OTP to @tezu.ac.in email BEFORE password creation
+  const handleRequestRegOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
@@ -190,6 +236,71 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const check = validateTezuEmail(regEmail);
     if (!check.valid) {
       setErrorMsg(TEZU_EMAIL_ERROR_MESSAGE);
+      return;
+    }
+    if (!challengeToken || !challengeAnswer.trim()) {
+      setErrorMsg('Please answer the human verification question.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await requestRegistrationOtp({
+        email: check.normalizedEmail,
+        challengeToken,
+        challengeAnswer: challengeAnswer.trim(),
+        website: honeypotWebsite,
+      });
+      setRegEmail(res.email);
+      setRegOtp('');
+      setVerifiedEmailGrant('');
+      setRegStep('otp');
+      setInfoMsg(res.message);
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to send verification code.');
+      void loadChallenge();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Registration Step 2: Verify OTP ownership BEFORE unlocking password & profile fields
+  const handleVerifyRegOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    if (!/^\d{6,8}$/.test(regOtp.trim())) {
+      setErrorMsg('Please enter the 6-digit verification code sent to your @tezu.ac.in inbox.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const res = await verifyRegistrationOtp(regEmail, regOtp.trim());
+      setVerifiedEmailGrant(res.verifiedEmailGrant);
+      setRegStep('profile');
+      setInfoMsg(res.message);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Verification failed. Check your OTP and try again.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Registration Step 3: Complete student profile + set password ONLY after email OTP verified
+  const handleCompleteRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    if (!verifiedEmailGrant) {
+      setErrorMsg('Institutional email must be verified first.');
+      setRegStep('email');
       return;
     }
     if (!regName.trim() || !regRollNo.trim()) {
@@ -200,95 +311,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
-    if (!challengeToken || !challengeAnswer.trim()) {
-      setErrorMsg('Please answer the human verification question.');
-      return;
-    }
 
     setBusy(true);
     try {
-      const res = await registerTezuAccount({
+      const res = await completeRegistration({
+        verifiedEmailGrant,
         name: regName.trim(),
         rollNo: regRollNo.trim(),
         department: regDepartment.trim(),
         hostel: regHostel.trim(),
-        email: check.normalizedEmail,
         password: regPassword,
-        challengeToken,
-        challengeAnswer: challengeAnswer.trim(),
-        website: honeypotWebsite,
       });
-      setPendingEmail(res.email);
-      setVerificationLink(res.previewVerificationLink || null);
-      setInfoMsg(res.message);
       setRegPassword('');
-      setChallengeAnswer('');
-      void loadChallenge();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Registration failed.');
-      void loadChallenge();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleActivateViaLink = async () => {
-    if (!verificationLink) return;
-    const token = extractTokenFromLink(verificationLink);
-    if (!token) return;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await verifyInstitutionalEmail(token);
-      setPendingEmail(null);
-      setVerificationLink(null);
-      onAuthenticated(res.token, res.user, res.message);
+      setVerifiedEmailGrant('');
+      setRegStep('email');
+      onAuthenticated(res.token, res.user, res.message, res.refreshToken);
       onClose();
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Verification failed.');
+      const typed = err as Error & { code?: string };
+      if (typed.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        setVerifiedEmailGrant('');
+        setRegStep('email');
+      }
+      setErrorMsg(typed.message || 'Unable to complete registration.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleResend = async () => {
-    if (!pendingEmail) return;
-    setBusy(true);
+  const resetRegistrationFlow = () => {
+    setRegStep('email');
+    setVerifiedEmailGrant('');
+    setRegOtp('');
+    setRegPassword('');
     setErrorMsg(null);
-    try {
-      const res = await resendVerificationLink(pendingEmail);
-      setVerificationLink(res.previewVerificationLink || null);
-      setInfoMsg(res.message);
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not resend verification link.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAdminSetupSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    if (adminPassword.length < 8) {
-      setErrorMsg('Administrator password must be at least 8 characters.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await setupInitialAdmin(INITIAL_ADMIN_EMAIL, adminPassword);
-      setAdminPassword('');
-      setShowAdminSetup(false);
-      onAuthenticated(
-        res.token,
-        res.user,
-        `Administrator (${INITIAL_ADMIN_EMAIL}) initialized and signed in.`
-      );
-      onClose();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Administrator setup failed.');
-    } finally {
-      setBusy(false);
-    }
+    setInfoMsg(null);
   };
 
   return (
@@ -320,7 +377,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="rounded-xl bg-surface-container-low px-3.5 py-2.5 flex items-center justify-between gap-2 font-body-sm">
             <div className="min-w-0">
               <div className="font-semibold text-on-surface truncate">
-                Signed in: {currentUser.name} ({currentUser.role})
+                Signed in: {currentUser.name} (
+                {currentUser.role === 'super_admin'
+                  ? 'Super Admin'
+                  : currentUser.role === 'admin'
+                  ? 'Admin'
+                  : 'Student'}
+                )
               </div>
               <div className="text-xs text-on-surface-variant truncate">{currentUser.email}</div>
             </div>
@@ -347,7 +410,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="button"
               onClick={() => {
                 setTab(item.id);
-                setShowAdminSetup(false);
+                setLoginMode('signin');
                 setErrorMsg(null);
                 setInfoMsg(null);
               }}
@@ -378,41 +441,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
 
-        {/* Pending Email Verification Box */}
-        {pendingEmail && (
-          <div className="rounded-2xl bg-tertiary-fixed/40 p-4 space-y-2.5 border border-tertiary-fixed">
-            <div className="flex items-center gap-2 font-title-md text-on-tertiary-fixed font-bold">
-              <span className="material-symbols-outlined">mark_email_unread</span>
-              <span>Email Verification Required</span>
-            </div>
-            <p className="font-body-sm text-on-surface-variant">
-              Account for <strong>{pendingEmail}</strong> is currently <strong>inactive</strong>{' '}
-              until you verify your institutional email address.
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {verificationLink && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleActivateViaLink}
-                  className="px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
-                >
-                  Open Verification Link &amp; Activate
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleResend}
-                className="px-3.5 py-2 rounded-xl bg-surface-container-lowest text-primary font-label-md font-semibold cursor-pointer"
-              >
-                Resend Verification Link
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'login' && !showAdminSetup && (
+        {tab === 'login' && loginMode === 'signin' && (
           <form onSubmit={handleLoginSubmit} noValidate className="space-y-3">
             <div>
               <label className="font-label-sm text-on-surface block mb-1">
@@ -439,21 +468,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-              <div>
-                {adminSetupRequired && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLoginEmail(INITIAL_ADMIN_EMAIL);
-                      setShowAdminSetup(true);
-                      setErrorMsg(null);
-                    }}
-                    className="font-label-sm text-primary hover:underline cursor-pointer min-h-[36px] text-left"
-                  >
-                    First-time administrator setup
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetEmail(loginEmail);
+                  setLoginMode('forgot-request');
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
+                className="font-label-sm text-primary hover:underline cursor-pointer min-h-[36px] text-left"
+              >
+                Forgot password? Reset via @tezu.ac.in OTP
+              </button>
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
@@ -474,196 +500,362 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </form>
         )}
 
-        {tab === 'login' && showAdminSetup && (
-          <form onSubmit={handleAdminSetupSubmit} className="space-y-3 bg-surface-container-low p-4 rounded-2xl">
-            <h4 className="font-title-md text-primary font-bold">
-              Initialize Administrator Password
-            </h4>
+        {tab === 'login' && loginMode === 'forgot-request' && (
+          <form onSubmit={handleRequestPasswordReset} noValidate className="space-y-3">
+            <h4 className="font-title-md text-primary font-bold">Reset Password via Email OTP</h4>
             <p className="font-body-sm text-on-surface-variant">
-              Set the initial password for the backend-initialized administrator account{' '}
-              <strong>{INITIAL_ADMIN_EMAIL}</strong>.
+              Enter your registered <strong>@tezu.ac.in</strong> email address to receive a
+              6-digit verification code.
             </p>
             <div>
               <label className="font-label-sm text-on-surface block mb-1">
-                New Administrator Password (min 8 chars) *
+                Institutional Email (@tezu.ac.in) *
+              </label>
+              <input
+                type="email"
+                required
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                placeholder="studentname@tezu.ac.in"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+              />
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginMode('signin');
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+              >
+                Back to Sign In
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Sending OTP...' : 'Send Recovery OTP'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {tab === 'login' && loginMode === 'forgot-confirm' && (
+          <form onSubmit={handleConfirmPasswordReset} noValidate className="space-y-3">
+            <h4 className="font-title-md text-primary font-bold">Enter Recovery OTP</h4>
+            <p className="font-body-sm text-on-surface-variant">
+              Verify the 6-digit code emailed to <strong>{resetEmail}</strong> and choose a new
+              password.
+            </p>
+            <div>
+              <label className="font-label-sm text-on-surface block mb-1">
+                6-Digit Recovery OTP *
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                value={resetOtp}
+                onChange={(e) => setResetOtp(e.target.value)}
+                placeholder="123456"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-mono font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+              />
+            </div>
+            <div>
+              <label className="font-label-sm text-on-surface block mb-1">
+                New Password (min 8 characters) *
               </label>
               <input
                 type="password"
                 required
                 minLength={8}
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-lowest text-on-surface font-body-sm"
+                value={resetNewPassword}
+                onChange={(e) => setResetNewPassword(e.target.value)}
+                placeholder="Create a new secure password"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
               />
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowAdminSetup(false)}
-                className="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                onClick={() => {
+                  setLoginMode('forgot-request');
+                  setErrorMsg(null);
+                }}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
               >
                 Back
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
               >
-                Initialize &amp; Sign In
+                {busy ? 'Updating...' : 'Reset Password'}
               </button>
             </div>
           </form>
         )}
 
         {tab === 'register' && (
-          <form onSubmit={handleRegisterSubmit} noValidate className="space-y-3">
-            <div>
-              <label className="font-label-sm text-on-surface block mb-1">Full Name *</label>
-              <input
-                type="text"
-                required
-                value={regName}
-                onChange={(e) => setRegName(e.target.value)}
-                placeholder="e.g., Rituparna Das"
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className="font-label-sm text-on-surface block mb-1">Roll No *</label>
-                <input
-                  type="text"
-                  required
-                  value={regRollNo}
-                  onChange={(e) => setRegRollNo(e.target.value)}
-                  placeholder="CSB23045"
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-                />
-              </div>
-              <div className="min-w-0">
-                <label htmlFor="regHostel" className="font-label-sm text-on-surface block mb-1">
-                  Hostel
-                </label>
-                <select
-                  id="regHostel"
-                  value={regHostel}
-                  onChange={(e) => setRegHostel(e.target.value)}
-                  className="w-full min-w-0 h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f] cursor-pointer"
-                >
-                  <optgroup label="Men's Hostels">
-                    {MENS_HOSTELS.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Women's Hostels">
-                    {WOMENS_HOSTELS.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Other">
-                    <option value="Day Scholar / Off-Campus">Day Scholar / Off-Campus</option>
-                    <option value="Faculty / Staff Quarters">Faculty / Staff Quarters</option>
-                  </optgroup>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="font-label-sm text-on-surface block mb-1">Department</label>
-              <input
-                type="text"
-                value={regDepartment}
-                onChange={(e) => setRegDepartment(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-              />
-            </div>
-            <div>
-              <label className="font-label-sm text-on-surface block mb-1">
-                Official University Email (@tezu.ac.in only) *
-              </label>
-              <input
-                type="email"
-                required
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="studentname@tezu.ac.in"
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-              />
-            </div>
-            <div>
-              <label className="font-label-sm text-on-surface block mb-1">
-                Password (min 8 characters) *
-              </label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={regPassword}
-                onChange={(e) => setRegPassword(e.target.value)}
-                placeholder="Create a secure password"
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-              />
+          <div className="space-y-4">
+            {/* 3-Step Verified-First Progress Indicator */}
+            <div className="grid grid-cols-3 gap-1.5 text-center font-label-sm">
+              {[
+                { id: 'email', label: '1. @tezu.ac.in' },
+                { id: 'otp', label: '2. Verify OTP' },
+                { id: 'profile', label: '3. Password' },
+              ].map((stepItem, idx) => {
+                const active = regStep === stepItem.id;
+                const completed =
+                  (regStep === 'otp' && idx === 0) || (regStep === 'profile' && idx < 2);
+                return (
+                  <div
+                    key={stepItem.id}
+                    className={`py-1.5 px-2 rounded-lg font-semibold ${
+                      active
+                        ? 'bg-primary text-on-primary'
+                        : completed
+                        ? 'bg-secondary-container text-on-secondary-container'
+                        : 'bg-surface-container-low text-on-surface-variant'
+                    }`}
+                  >
+                    {stepItem.label}
+                  </div>
+                );
+              })}
             </div>
 
-            {/* Anti-bot honeypot field hidden from real users */}
-            <div className="sr-only" aria-hidden="true">
-              <label htmlFor="reg-website-field">Website</label>
-              <input
-                id="reg-website-field"
-                type="text"
-                name="website"
-                tabIndex={-1}
-                autoComplete="off"
-                value={honeypotWebsite}
-                onChange={(e) => setHoneypotWebsite(e.target.value)}
-              />
-            </div>
+            {regStep === 'email' && (
+              <form onSubmit={handleRequestRegOtp} noValidate className="space-y-3">
+                <div>
+                  <label className="font-label-sm text-on-surface block mb-1">
+                    Official University Email (@tezu.ac.in only) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="studentname@tezu.ac.in"
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
 
-            <div className="rounded-xl bg-surface-container-low p-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="font-label-sm text-on-surface font-semibold">
-                  Human Verification: {challengeLoading ? 'Loading...' : challengeQuestion || 'Loading...'} *
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void loadChallenge()}
-                  disabled={challengeLoading}
-                  className="text-xs text-primary font-semibold hover:underline cursor-pointer"
-                >
-                  New Question
-                </button>
-              </div>
-              <input
-                type="text"
-                inputMode="numeric"
-                required
-                value={challengeAnswer}
-                onChange={(e) => setChallengeAnswer(e.target.value)}
-                placeholder="Enter the numeric answer"
-                className="w-full h-10 px-3 rounded-lg bg-surface-container-lowest text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-              />
-            </div>
+                {/* Anti-bot honeypot field hidden from real users */}
+                <div className="sr-only" aria-hidden="true">
+                  <label htmlFor="reg-website-field">Website</label>
+                  <input
+                    id="reg-website-field"
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={honeypotWebsite}
+                    onChange={(e) => setHoneypotWebsite(e.target.value)}
+                  />
+                </div>
 
-            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy || !challengeToken}
-                className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
-              >
-                {busy ? 'Submitting...' : 'Register & Send Verification'}
-              </button>
-            </div>
-          </form>
+                <div className="rounded-xl bg-surface-container-low p-3 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-label-sm text-on-surface font-semibold">
+                      Human Verification:{' '}
+                      {challengeLoading ? 'Loading...' : challengeQuestion || 'Loading...'} *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void loadChallenge()}
+                      disabled={challengeLoading}
+                      className="text-xs text-primary font-semibold hover:underline cursor-pointer"
+                    >
+                      New Question
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={challengeAnswer}
+                    onChange={(e) => setChallengeAnswer(e.target.value)}
+                    placeholder="Enter the numeric answer"
+                    className="w-full h-10 px-3 rounded-lg bg-surface-container-lowest text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
+
+                <p className="font-body-sm text-on-surface-variant text-xs">
+                  You must verify ownership of your <strong>@tezu.ac.in</strong> email via a
+                  6-digit code before creating your password or student profile.
+                </p>
+
+                <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy || !challengeToken}
+                    className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Sending OTP...' : 'Send 6-Digit Email OTP'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {regStep === 'otp' && (
+              <form onSubmit={handleVerifyRegOtp} noValidate className="space-y-3">
+                <div className="rounded-xl bg-surface-container-low p-3.5 font-body-sm text-on-surface-variant">
+                  A 6-digit verification code was emailed to <strong className="text-on-surface">{regEmail}</strong>.
+                  Enter it below to prove email ownership.
+                </div>
+
+                <div>
+                  <label className="font-label-sm text-on-surface block mb-1">
+                    6-Digit Institutional Email OTP *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={regOtp}
+                    onChange={(e) => setRegOtp(e.target.value)}
+                    placeholder="Enter 6-digit OTP"
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-mono font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={resetRegistrationFlow}
+                    className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                  >
+                    Change Email / Resend
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Verifying...' : 'Verify Institutional Email'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {regStep === 'profile' && (
+              <form onSubmit={handleCompleteRegistration} noValidate className="space-y-3">
+                <div className="rounded-xl bg-secondary-container/40 text-on-secondary-container px-3.5 py-2.5 font-body-sm flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px] shrink-0">check_circle</span>
+                  <span className="truncate">
+                    Verified: <strong>{regEmail}</strong>
+                  </span>
+                </div>
+
+                <div>
+                  <label className="font-label-sm text-on-surface block mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="e.g., Rituparna Das"
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <label className="font-label-sm text-on-surface block mb-1">Roll No *</label>
+                    <input
+                      type="text"
+                      required
+                      value={regRollNo}
+                      onChange={(e) => setRegRollNo(e.target.value)}
+                      placeholder="CSB23045"
+                      className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor="regHostel" className="font-label-sm text-on-surface block mb-1">
+                      Hostel
+                    </label>
+                    <select
+                      id="regHostel"
+                      value={regHostel}
+                      onChange={(e) => setRegHostel(e.target.value)}
+                      className="w-full min-w-0 h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f] cursor-pointer"
+                    >
+                      <optgroup label="Men's Hostels">
+                        {MENS_HOSTELS.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Women's Hostels">
+                        {WOMENS_HOSTELS.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Other">
+                        <option value="Day Scholar / Off-Campus">Day Scholar / Off-Campus</option>
+                        <option value="Faculty / Staff Quarters">Faculty / Staff Quarters</option>
+                      </optgroup>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="font-label-sm text-on-surface block mb-1">Department</label>
+                  <input
+                    type="text"
+                    value={regDepartment}
+                    onChange={(e) => setRegDepartment(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
+                <div>
+                  <label className="font-label-sm text-on-surface block mb-1">
+                    Create Password (min 8 characters) *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Create a secure password"
+                    className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+                  />
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={resetRegistrationFlow}
+                    className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                  >
+                    Start Over
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Creating Account...' : 'Complete Registration'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -707,9 +899,9 @@ const INFO_COPY: Record<string, { subtitle: string; details: string[] }> = {
     ],
   },
   'Dean of Student Welfare (DSW)': {
-    subtitle: 'DSW Administrative Wing • Ext: 3105',
+    subtitle: 'DSW Administrative Wing (Physical Drop-Off Desk) • Ext: 3105',
     details: [
-      'Open weekdays 9:30 AM – 5:00 PM. Recommended handover point for wallets, passports, and hostel keys.',
+      'Open weekdays 9:30 AM – 5:00 PM. Recommended campus drop-off point for wallets, passports, and hostel keys.',
     ],
   },
 };
@@ -719,7 +911,7 @@ export const InfoModal: React.FC<InfoModalProps> = ({ topic, onClose }) => {
   const content = INFO_COPY[topic] || {
     subtitle: 'Tezpur University CampusFind Information',
     details: [
-      `Information and support for ${topic} is coordinated through the Tezpur University Student Welfare & Security Portal (Napaam, Assam 784028).`,
+      `Information and support for ${topic} is coordinated through the Tezpur University CampusFind portal (Napaam, Assam 784028).`,
       'Contact lostfound@tezu.ac.in or call 03712-267008 for immediate assistance.',
     ],
   };

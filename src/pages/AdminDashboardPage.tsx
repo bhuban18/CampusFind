@@ -1,11 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ResilientImage } from '../components/ResilientImage';
 import {
+  AdminRoleSummary,
   deleteAdminRegisteredStudent,
+  fetchAdminAuditLogs,
   fetchAdminRegisteredStudents,
+  fetchAdminRoles,
+  grantAdminRole,
   RegisteredStudentsStats,
+  revokeAdminRole,
 } from '../services/auth';
-import { CampusItem, PageRoute, PotentialMatchPair, UserAccount } from '../types';
+import {
+  AdminAuditLogEntry,
+  CampusItem,
+  PageRoute,
+  PotentialMatchPair,
+  UserAccount,
+} from '../types';
+import {
+  FOUNDER_ADMIN_EMAIL,
+  FOUNDER_ADMIN_NAME,
+  TEZU_EMAIL_ERROR_MESSAGE,
+  validateTezuEmail,
+} from '../utils/emailValidation';
 
 interface AdminDashboardPageProps {
   currentUser: UserAccount;
@@ -47,14 +64,29 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [studentsLoading, setStudentsLoading] = useState(false);
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentSearch, setStudentSearch] = useState('');
-  const [studentStatusFilter, setStudentStatusFilter] = useState<'all' | 'verified' | 'pending'>('all');
+  const [studentStatusFilter, setStudentStatusFilter] = useState<'all' | 'verified' | 'pending'>(
+    'all'
+  );
   const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null);
   const [mobileSectionMenuOpen, setMobileSectionMenuOpen] = useState(false);
 
-  const isAdmin = currentUser.role === 'admin' && Boolean(sessionToken);
+  // Founder Super Admin delegation & audit logs
+  const [adminRoles, setAdminRoles] = useState<AdminRoleSummary[]>([]);
+  const [grantAdminEmail, setGrantAdminEmail] = useState('');
+  const [grantAdminBusy, setGrantAdminBusy] = useState(false);
+  const [revokingAdminId, setRevokingAdminId] = useState<string | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
+
+  const isAdmin =
+    (currentUser.role === 'admin' || currentUser.role === 'super_admin') &&
+    Boolean(sessionToken);
+  const isSuperAdmin =
+    currentUser.role === 'super_admin' && Boolean(currentUser.isFounder) && Boolean(sessionToken);
 
   const loadRegisteredStudents = useCallback(async () => {
-    if (!sessionToken || currentUser.role !== 'admin') return;
+    if (!sessionToken || (currentUser.role !== 'admin' && currentUser.role !== 'super_admin')) {
+      return;
+    }
     setStudentsLoading(true);
     setStudentsError(null);
     try {
@@ -70,11 +102,35 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
   }, [sessionToken, currentUser.role]);
 
+  const loadGovernanceData = useCallback(async () => {
+    if (!sessionToken || (currentUser.role !== 'admin' && currentUser.role !== 'super_admin')) {
+      return;
+    }
+    try {
+      const logRes = await fetchAdminAuditLogs(sessionToken);
+      setAuditLogs(logRes.logs);
+    } catch {
+      setAuditLogs([]);
+    }
+
+    if (currentUser.role === 'super_admin' && currentUser.isFounder) {
+      try {
+        const rolesRes = await fetchAdminRoles(sessionToken);
+        setAdminRoles(rolesRes.admins);
+      } catch {
+        setAdminRoles([]);
+      }
+    }
+  }, [sessionToken, currentUser.role, currentUser.isFounder]);
+
   useEffect(() => {
     if (isAdmin) {
       void loadRegisteredStudents();
+      void loadGovernanceData();
     } else {
       setStudents([]);
+      setAdminRoles([]);
+      setAuditLogs([]);
       setStudentStats({
         totalRegisteredStudents: 0,
         verifiedStudents: 0,
@@ -82,15 +138,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         recentRegistrations24h: 0,
       });
     }
-  }, [isAdmin, loadRegisteredStudents]);
+  }, [isAdmin, loadRegisteredStudents, loadGovernanceData]);
 
   const handleRemoveStudent = async (student: UserAccount) => {
-    if (!sessionToken || currentUser.role !== 'admin') return;
+    if (!sessionToken || !isAdmin) return;
     setDeletingStudentId(student.id);
     try {
       const res = await deleteAdminRegisteredStudent(sessionToken, student.id);
       setStudents(res.students);
       setStudentStats(res.stats);
+      void loadGovernanceData();
       onShowToast(`Removed student registration (${student.email}).`, 'info');
     } catch (err: unknown) {
       onShowToast(
@@ -99,6 +156,47 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       );
     } finally {
       setDeletingStudentId(null);
+    }
+  };
+
+  const handleGrantAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sessionToken || !isSuperAdmin) return;
+    const validation = validateTezuEmail(grantAdminEmail);
+    if (!validation.valid) {
+      onShowToast(TEZU_EMAIL_ERROR_MESSAGE, 'error');
+      return;
+    }
+    setGrantAdminBusy(true);
+    try {
+      const res = await grantAdminRole(sessionToken, validation.normalizedEmail);
+      setGrantAdminEmail('');
+      onShowToast(res.message, 'success');
+      await loadGovernanceData();
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error ? err.message : 'Unable to grant administrator role.',
+        'error'
+      );
+    } finally {
+      setGrantAdminBusy(false);
+    }
+  };
+
+  const handleRevokeAdmin = async (roleEntry: AdminRoleSummary) => {
+    if (!sessionToken || !isSuperAdmin) return;
+    setRevokingAdminId(roleEntry.user_id);
+    try {
+      await revokeAdminRole(sessionToken, roleEntry.user_id);
+      onShowToast(`Revoked administrator access for ${roleEntry.email}.`, 'info');
+      await loadGovernanceData();
+    } catch (err: unknown) {
+      onShowToast(
+        err instanceof Error ? err.message : 'Unable to revoke administrator role.',
+        'error'
+      );
+    } finally {
+      setRevokingAdminId(null);
     }
   };
 
@@ -152,9 +250,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </div>
         <h2 className="font-headline-md text-primary font-bold">Admin Console Restricted</h2>
         <p className="font-body-md text-on-surface-variant">
-          Only the verified CampusFind Administrator account (
-          <strong>csbcs26a017@tezu.ac.in</strong>) initialized on the backend can access student
-          registration numbers, moderation, and campus-wide resolution tools.
+          Only Founder &amp; Super Administrator <strong>{FOUNDER_ADMIN_NAME}</strong> (
+          <strong>{FOUNDER_ADMIN_EMAIL}</strong>) and authorized CampusFind administrators can
+          access student registration numbers, moderation, and campus-wide resolution tools.
         </p>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
           <button
@@ -223,6 +321,15 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               >
                 Manage Reports ({filteredItems.length})
               </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => scrollToAdminSection('admin-delegation')}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-low text-on-surface font-label-md text-left cursor-pointer"
+                >
+                  Admin Roles ({adminRoles.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -244,7 +351,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
               <span className="material-symbols-outlined text-[15px] shrink-0">
                 admin_panel_settings
               </span>
-              <span className="truncate">Tezpur University DSW Moderation Console</span>
+              <span className="truncate">
+                {isSuperAdmin
+                  ? `CampusFind Founder & Super Administrator • ${FOUNDER_ADMIN_NAME}`
+                  : 'CampusFind Delegated Administration Console'}
+              </span>
             </div>
             <h1 className="font-display-lg text-primary font-bold tracking-tight">
               CampusFind Admin Dashboard
@@ -255,7 +366,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </p>
           </div>
           <span className="font-label-md text-on-surface-variant break-words">
-            Signed in as <strong>{currentUser.name}</strong> ({currentUser.rollNo})
+            Signed in as <strong>{currentUser.name}</strong> ({currentUser.email})
           </span>
         </div>
 
@@ -314,8 +425,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 Registered Tezpur University Students
               </h2>
               <p className="font-body-sm text-on-surface-variant">
-                Live count of verified and pending student registrations on CampusFind. Bot and
-                demo accounts are excluded.
+                Live count of verified and pending student registrations stored in Supabase
+                PostgreSQL. Bot and demo accounts are excluded.
               </p>
             </div>
             <button
@@ -729,6 +840,126 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             </>
           )}
         </div>
+
+        {/* Super Admin Only: Administrator Delegation */}
+        {isSuperAdmin && (
+          <section
+            id="admin-delegation"
+            className="bg-surface-container-lowest rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm space-y-5 border border-primary/10 scroll-mt-24"
+          >
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed font-label-sm font-bold">
+                <span className="material-symbols-outlined text-[14px]">verified_user</span>
+                <span>Super Administrator Authority ({FOUNDER_ADMIN_NAME})</span>
+              </div>
+              <h2 className="font-headline-sm text-on-surface font-bold">
+                CampusFind Administrator Roles ({adminRoles.length})
+              </h2>
+              <p className="font-body-sm text-on-surface-variant">
+                Only the Founder &amp; Super Administrator may authorize or revoke delegated
+                administrators from verified <strong>@tezu.ac.in</strong> accounts.
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleGrantAdmin}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 max-w-xl"
+            >
+              <input
+                type="email"
+                value={grantAdminEmail}
+                onChange={(e) => setGrantAdminEmail(e.target.value)}
+                placeholder="Verified @tezu.ac.in email to authorize..."
+                className="flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm"
+              />
+              <button
+                type="submit"
+                disabled={grantAdminBusy}
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {grantAdminBusy ? 'Authorizing...' : 'Grant Admin Role'}
+              </button>
+            </form>
+
+            <div className="space-y-2.5">
+              {adminRoles.map((entry) => (
+                <div
+                  key={entry.user_id}
+                  className="rounded-2xl bg-surface-container-low/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-semibold text-on-surface break-all">
+                        {entry.email}
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm font-bold uppercase">
+                        {entry.is_founder ? 'Founder Super Admin' : entry.role}
+                      </span>
+                    </div>
+                    <div className="text-xs text-outline mt-1">
+                      Permissions: {(entry.permissions || []).join(', ')}
+                    </div>
+                  </div>
+                  {!entry.is_founder && (
+                    <button
+                      type="button"
+                      disabled={revokingAdminId === entry.user_id}
+                      onClick={() => void handleRevokeAdmin(entry)}
+                      className="w-full sm:w-auto min-h-[40px] px-3.5 py-1.5 rounded-xl bg-error-container/50 text-error font-label-sm font-semibold hover:bg-error-container cursor-pointer disabled:opacity-60 shrink-0"
+                    >
+                      {revokingAdminId === entry.user_id ? 'Revoking...' : 'Revoke Access'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Administrator Audit Log */}
+        <section
+          id="admin-audit-logs"
+          className="bg-surface-container-lowest rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 scroll-mt-24"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-headline-sm text-on-surface font-bold">
+                Administrator Audit Logs ({auditLogs.length})
+              </h2>
+              <p className="font-body-sm text-on-surface-variant">
+                Server-recorded moderation, resolution, and access-control activity.
+              </p>
+            </div>
+          </div>
+
+          {auditLogs.length === 0 ? (
+            <div className="rounded-2xl bg-surface-container-low/60 p-6 text-center font-body-sm text-on-surface-variant">
+              No administrator actions recorded yet.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-xl bg-surface-container-low/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-mono font-bold text-primary">{log.action}</div>
+                    <div className="text-on-surface-variant break-all">
+                      Actor: {log.actorEmail} • Target: {log.targetType} ({log.targetId})
+                    </div>
+                  </div>
+                  <div className="text-outline shrink-0">
+                    {new Date(log.createdAt).toLocaleString('en-IN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

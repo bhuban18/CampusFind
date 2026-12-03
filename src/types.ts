@@ -44,7 +44,7 @@ export type ItemType = 'lost' | 'found';
 
 export type ItemStatus = 'Active' | 'Potential Match' | 'Contacted' | 'Returned';
 
-export type UserRole = 'student' | 'staff' | 'admin';
+export type UserRole = 'student' | 'admin' | 'super_admin';
 
 export interface UserAccount {
   id: string;
@@ -57,6 +57,8 @@ export interface UserAccount {
   emailVerified: boolean;
   pendingEmail?: string;
   role: UserRole;
+  isFounder?: boolean;
+  permissions?: string[];
   stewardPoints: number;
   registeredAt?: string;
 }
@@ -74,6 +76,7 @@ export interface CampusItem {
   reportedDate: string;
   description: string;
   imageUrl: string;
+  imageStoragePath?: string;
   status: ItemStatus;
   reporterId: string;
   reporterName: string;
@@ -98,6 +101,7 @@ export type MatchStatus = 'pending' | 'accepted' | 'rejected' | 'contacted' | 'r
 
 export interface PotentialMatchPair {
   id: string;
+  matchCode?: string;
   sessionId: string;
   lostItemId: string;
   foundItemId: string;
@@ -148,11 +152,37 @@ export interface ContactRequest {
   }[];
 }
 
+export interface ItemHandoverRecord {
+  id: string;
+  matchId: string;
+  lostItemId: string;
+  foundItemId: string;
+  contactRequestId?: string;
+  finderUserId: string;
+  ownerUserId: string;
+  verifiedByUserId?: string;
+  handoverLocation: string;
+  verificationNotes?: string;
+  handedOverAt: string;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorUserId?: string;
+  actorEmail: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface PersistedAppState {
   items: CampusItem[];
   matches: PotentialMatchPair[];
   notifications: MatchNotification[];
   contactRequests: ContactRequest[];
+  handovers?: ItemHandoverRecord[];
   users: UserAccount[];
   currentUserId: string;
 }

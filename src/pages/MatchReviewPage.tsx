@@ -214,7 +214,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
   }
 
   const isFinder = currentUser.id === activeMatch.finderUserId;
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = currentUser.role === 'admin' || currentUser.role === 'super_admin';
   const canActAsFinder = isFinder || isAdmin;
 
   return (

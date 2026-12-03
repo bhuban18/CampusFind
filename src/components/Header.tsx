@@ -40,7 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
     { label: 'How It Works', route: 'how-it-works', icon: 'help_outline' },
     { label: 'AI Matches', route: 'ai-matches', icon: 'auto_awesome' },
     { label: 'Dashboard', route: 'dashboard', icon: 'dashboard' },
-    ...(currentUser?.role === 'admin'
+    ...(currentUser?.role === 'admin' || currentUser?.role === 'super_admin'
       ? [{ label: 'Admin', route: 'admin' as PageRoute, icon: 'admin_panel_settings' }]
       : []),
   ];
@@ -133,7 +133,11 @@ export const Header: React.FC<HeaderProps> = ({
               <>
                 <span className="truncate font-semibold">{currentUser.name.split(' ')[0]}</span>
                 <span className="hidden xl:inline-block font-label-sm px-2 py-0.5 rounded-full bg-surface-container text-primary">
-                  {currentUser.role === 'admin' ? 'Admin' : currentUser.rollNo}
+                  {currentUser.role === 'super_admin'
+                    ? 'Super Admin'
+                    : currentUser.role === 'admin'
+                    ? 'Admin'
+                    : currentUser.rollNo}
                 </span>
               </>
             ) : (
@@ -277,7 +281,13 @@ export const Header: React.FC<HeaderProps> = ({
                 className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl bg-surface-container-low text-primary font-label-md font-semibold flex items-center justify-between gap-2 cursor-pointer"
               >
                 <span className="truncate">
-                  {currentUser.name} ({currentUser.role === 'admin' ? 'Admin' : currentUser.rollNo})
+                  {currentUser.name} (
+                  {currentUser.role === 'super_admin'
+                    ? 'Super Admin'
+                    : currentUser.role === 'admin'
+                    ? 'Admin'
+                    : currentUser.rollNo}
+                  )
                 </span>
                 <span className="text-xs underline shrink-0">Account</span>
               </button>

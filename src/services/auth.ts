@@ -1,10 +1,9 @@
-import { UserAccount } from '../types';
+import { AdminAuditLogEntry, UserAccount } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
 
 export interface AuthStatusResponse {
   authenticated: boolean;
   user: UserAccount | null;
-  adminSetupRequired: boolean;
 }
 
 export interface RegisterChallengeResponse {
@@ -12,32 +11,31 @@ export interface RegisterChallengeResponse {
   question: string;
 }
 
-export interface RegisterResponse {
+export interface RequestOtpResponse {
   ok: boolean;
-  verificationRequired: boolean;
   email: string;
-  previewVerificationLink?: string;
   message: string;
 }
 
-export interface VerifyEmailResponse {
+export interface VerifyOtpResponse {
   ok: boolean;
-  token: string;
-  user: UserAccount;
+  email: string;
+  verifiedEmailGrant: string;
   message: string;
 }
 
 export interface LoginResponse {
   ok: boolean;
   token: string;
+  refreshToken?: string;
   user: UserAccount;
+  message?: string;
 }
 
 export interface ChangeEmailResponse {
   ok: boolean;
+  email: string;
   verificationRequired: boolean;
-  user: UserAccount;
-  previewVerificationLink?: string;
   message: string;
 }
 
@@ -53,6 +51,15 @@ export interface AdminRegisteredStudentsResponse {
   students: UserAccount[];
 }
 
+export interface AdminRoleSummary {
+  user_id: string;
+  email: string;
+  role: 'super_admin' | 'admin';
+  is_founder: boolean;
+  permissions: string[];
+  provisioned_at: string;
+}
+
 export async function fetchAuthStatus(token: string | null): Promise<AuthStatusResponse> {
   return safeFetchJson<AuthStatusResponse>('/api/auth/status', {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -63,37 +70,42 @@ export async function fetchRegisterChallenge(): Promise<RegisterChallengeRespons
   return safeFetchJson<RegisterChallengeResponse>('/api/auth/register-challenge');
 }
 
-export async function registerTezuAccount(payload: {
-  name: string;
-  rollNo: string;
-  department: string;
-  hostel: string;
+export async function requestRegistrationOtp(payload: {
   email: string;
-  password: string;
   challengeToken: string;
   challengeAnswer: string;
   website?: string;
-}): Promise<RegisterResponse> {
-  return safeFetchJson<RegisterResponse>('/api/auth/register', {
+}): Promise<RequestOtpResponse> {
+  return safeFetchJson<RequestOtpResponse>('/api/auth/register/request-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 }
 
-export async function verifyInstitutionalEmail(token: string): Promise<VerifyEmailResponse> {
-  return safeFetchJson<VerifyEmailResponse>('/api/auth/verify-email', {
+export async function verifyRegistrationOtp(
+  email: string,
+  otp: string
+): Promise<VerifyOtpResponse> {
+  return safeFetchJson<VerifyOtpResponse>('/api/auth/register/verify-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ email, otp }),
   });
 }
 
-export async function resendVerificationLink(email: string): Promise<RegisterResponse> {
-  return safeFetchJson<RegisterResponse>('/api/auth/resend-verification', {
+export async function completeRegistration(payload: {
+  verifiedEmailGrant: string;
+  name: string;
+  rollNo: string;
+  department: string;
+  hostel: string;
+  password: string;
+}): Promise<LoginResponse> {
+  return safeFetchJson<LoginResponse>('/api/auth/register/complete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -108,15 +120,47 @@ export async function loginTezuAccount(
   });
 }
 
-export async function setupInitialAdmin(
-  email: string,
-  password: string
-): Promise<LoginResponse> {
-  return safeFetchJson<LoginResponse>('/api/auth/admin-setup', {
+export async function refreshTezuSession(refreshToken: string): Promise<LoginResponse> {
+  return safeFetchJson<LoginResponse>('/api/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ refreshToken }),
   });
+}
+
+export async function logoutTezuAccount(token: string | null): Promise<void> {
+  await safeFetchJson<{ ok: boolean }>('/api/auth/logout', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  }).catch(() => undefined);
+}
+
+export async function requestPasswordResetOtp(
+  email: string
+): Promise<{ ok: boolean; email: string; message: string }> {
+  return safeFetchJson<{ ok: boolean; email: string; message: string }>(
+    '/api/auth/password-reset/request',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }
+  );
+}
+
+export async function confirmPasswordReset(
+  email: string,
+  otp: string,
+  newPassword: string
+): Promise<{ ok: boolean; message: string }> {
+  return safeFetchJson<{ ok: boolean; message: string }>(
+    '/api/auth/password-reset/confirm',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, otp, newPassword }),
+    }
+  );
 }
 
 export async function changeInstitutionalEmail(
@@ -130,6 +174,17 @@ export async function changeInstitutionalEmail(
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ newEmail }),
+  });
+}
+
+export async function verifyEmailChangeOtp(
+  email: string,
+  otp: string
+): Promise<LoginResponse> {
+  return safeFetchJson<LoginResponse>('/api/auth/change-email/verify-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp }),
   });
 }
 
@@ -156,4 +211,45 @@ export async function deleteAdminRegisteredStudent(
       },
     }
   );
+}
+
+export async function fetchAdminRoles(token: string): Promise<{ admins: AdminRoleSummary[] }> {
+  return safeFetchJson<{ admins: AdminRoleSummary[] }>('/api/admin/admins', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function grantAdminRole(
+  token: string,
+  email: string
+): Promise<{ ok: boolean; message: string }> {
+  return safeFetchJson<{ ok: boolean; message: string }>('/api/admin/admins', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function revokeAdminRole(
+  token: string,
+  userId: string
+): Promise<{ ok: boolean }> {
+  return safeFetchJson<{ ok: boolean }>(
+    `/api/admin/admins/${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+}
+
+export async function fetchAdminAuditLogs(
+  token: string
+): Promise<{ logs: AdminAuditLogEntry[] }> {
+  return safeFetchJson<{ logs: AdminAuditLogEntry[] }>('/api/admin/audit-logs', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
 }

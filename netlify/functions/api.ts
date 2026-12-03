@@ -1,11 +1,5 @@
 import serverless from 'serverless-http';
-import { createApiApp, loadAuthStore } from '../../server/app.ts';
-
-try {
-  loadAuthStore();
-} catch (err) {
-  console.error('[CampusFind Netlify Init Error]', err);
-}
+import { createApiApp } from '../../server/app.ts';
 
 const app = createApiApp();
 

@@ -2,14 +2,13 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createApiApp, loadAuthStore } from './server/app.ts';
+import { createApiApp } from './server/app.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer() {
-  loadAuthStore();
   const app = createApiApp();
 
   if (process.env.NODE_ENV !== 'production') {

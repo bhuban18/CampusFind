@@ -1,5 +1,7 @@
 export const ALLOWED_TEZU_DOMAIN = 'tezu.ac.in';
-export const INITIAL_ADMIN_EMAIL = 'csbcs26a017@tezu.ac.in';
+export const FOUNDER_ADMIN_NAME = 'Bhuban Bhandari';
+export const FOUNDER_ADMIN_EMAIL = 'csbcs26a017@tezu.ac.in';
+export const INITIAL_ADMIN_EMAIL = FOUNDER_ADMIN_EMAIL;
 
 export const TEZU_EMAIL_ERROR_MESSAGE =
   'CampusFind is exclusively available to the Tezpur University community. Please register using your official @tezu.ac.in email address.';
