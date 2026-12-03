@@ -45,7 +45,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   }, [items]);
 
   const filteredItems = useMemo(() => {
-    const now = new Date('2026-11-28T12:00:00Z').getTime();
+    const now = Date.now();
 
     return items.filter((item) => {
       if (typeTab !== 'all' && item.type !== typeTab) return false;
@@ -91,16 +91,16 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   };
 
   return (
-    <div className="w-full py-10 lg:py-14 bg-surface min-h-[75vh]">
-      <div className="max-w-7xl mx-auto px-margin-mobile sm:px-margin space-y-8">
+    <div className="w-full py-6 sm:py-10 lg:py-14 bg-surface min-h-[75vh]">
+      <div className="max-w-7xl mx-auto px-margin-mobile sm:px-margin space-y-6 sm:space-y-8">
         {/* Breadcrumb & Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <nav className="flex items-center gap-1.5 font-label-md text-on-surface-variant">
+          <div className="space-y-2 min-w-0">
+            <nav className="flex flex-wrap items-center gap-1.5 font-label-md text-on-surface-variant">
               <button
                 type="button"
                 onClick={() => onNavigate('home')}
-                className="hover:text-primary transition-colors flex items-center gap-1 cursor-pointer"
+                className="hover:text-primary transition-colors flex items-center gap-1 cursor-pointer min-h-[36px]"
               >
                 <span className="material-symbols-outlined text-[16px]">home</span>
                 <span>Home</span>
@@ -129,11 +129,11 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full md:w-auto">
             <button
               type="button"
               onClick={() => onNavigate(typeTab === 'found' ? 'report-found' : 'report-lost')}
-              className="bg-primary text-on-primary hover:bg-primary-container px-5 py-3 rounded-xl font-label-lg flex items-center gap-2 shadow-md transition-all cursor-pointer whitespace-nowrap"
+              className="w-full md:w-auto min-h-[44px] bg-primary text-on-primary hover:bg-primary-container px-5 py-3 rounded-xl font-label-lg flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[20px]">
                 {typeTab === 'found' ? 'inventory_2' : 'search_off'}
@@ -144,9 +144,9 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         </div>
 
         {/* Search & Multi-Facet Filter Bar */}
-        <div className="bg-surface-container-lowest rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="bg-surface-container-lowest rounded-2xl p-3.5 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
           <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-            <div className="relative flex-1">
+            <div className="relative flex-1 min-w-0">
               <span className="material-symbols-outlined text-outline absolute left-3.5 top-1/2 -translate-y-1/2 text-[20px]">
                 search
               </span>
@@ -154,18 +154,18 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by item name, category, location, or description..."
-                className="w-full h-11 pl-10 pr-4 rounded-xl bg-surface-container-low text-on-surface font-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all"
+                placeholder="Search by item name, category, location..."
+                className="w-full min-w-0 h-11 pl-10 pr-4 rounded-xl bg-surface-container-low text-on-surface font-body-md placeholder:text-outline focus:outline-none focus:bg-surface-container-lowest focus:shadow-[0_0_0_2px_#134e3f] transition-all"
               />
             </div>
 
-            <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded-xl shrink-0">
+            <div className="grid grid-cols-3 lg:flex items-center gap-1 bg-surface-container-low p-1 rounded-xl w-full lg:w-auto shrink-0">
               {(['all', 'lost', 'found'] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setTypeTab(t)}
-                  className={`px-3.5 py-1.5 rounded-lg font-label-md transition-colors cursor-pointer capitalize whitespace-nowrap ${
+                  className={`min-h-[40px] px-2 sm:px-3.5 py-1.5 rounded-lg font-label-sm sm:font-label-md transition-colors cursor-pointer capitalize text-center whitespace-nowrap ${
                     typeTab === t
                       ? 'bg-primary text-on-primary'
                       : 'text-on-surface-variant hover:text-on-surface'
@@ -177,12 +177,12 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               aria-label="Filter by category"
-              className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
             >
               <option value="all">Category: All</option>
               {ITEM_CATEGORIES.map((cat) => (
@@ -196,7 +196,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
               aria-label="Filter by location"
-              className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
             >
               <option value="all">Location: All TU Zones</option>
               {uniqueLocations.map((loc) => (
@@ -212,7 +212,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 setDateFilter(e.target.value as 'all' | 'today' | '7days' | '30days')
               }
               aria-label="Filter by date"
-              className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
             >
               <option value="all">Date: Any Time</option>
               <option value="today">Today / Past 24 Hours</option>
@@ -224,7 +224,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | ItemStatus)}
               aria-label="Filter by status"
-              className="h-10 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
+              className="w-full min-w-0 min-h-[44px] h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-label-md cursor-pointer"
             >
               <option value="all">Status: Active Listings</option>
               <option value="Active">Active</option>
@@ -265,19 +265,19 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             {filteredItems.map((item) => {
               const isMatch = item.status === 'Potential Match';
               return (
                 <article
                   key={item.id}
-                  className="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col group"
+                  className="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col group min-w-0"
                 >
                   <div className="relative w-full aspect-[4/3] bg-surface-container-high overflow-hidden">
                     <ResilientImage
                       src={item.imageUrl}
                       alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                       fallbackTitle={item.title}
                     />
                     <div
@@ -287,16 +287,16 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                     >
                       <span className="font-label-sm font-semibold">{item.status}</span>
                     </div>
-                    <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-on-surface/75 backdrop-blur-md text-on-primary font-label-sm">
+                    <div className="absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate px-2.5 py-1 rounded-lg bg-on-surface/75 backdrop-blur-md text-on-primary font-label-sm">
                       {item.type === 'lost' ? 'Lost' : 'Found'} • {item.category}
                     </div>
                   </div>
 
-                  <div className="p-5 flex-1 flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 text-on-surface-variant font-label-md mb-2">
-                        <span className="flex items-center gap-1 truncate">
-                          <span className="material-symbols-outlined text-[16px] text-primary">
+                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between min-w-0">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2 text-on-surface-variant font-label-md mb-2 min-w-0">
+                        <span className="flex items-center gap-1 truncate min-w-0">
+                          <span className="material-symbols-outlined text-[16px] text-primary shrink-0">
                             pin_drop
                           </span>
                           <span className="truncate">
@@ -307,27 +307,27 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                           {item.refCode}
                         </span>
                       </div>
-                      <h3 className="font-title-md text-on-surface font-bold group-hover:text-primary transition-colors line-clamp-1">
+                      <h3 className="font-title-md text-on-surface font-bold group-hover:text-primary transition-colors line-clamp-1 break-words">
                         {item.title}
                       </h3>
-                      <p className="font-body-sm text-on-surface-variant mt-2 line-clamp-2">
+                      <p className="font-body-sm text-on-surface-variant mt-2 line-clamp-2 break-words">
                         {item.description}
                       </p>
                     </div>
 
-                    <div className="mt-5 pt-4 flex items-center justify-between gap-2">
-                      <span className="font-label-sm text-outline flex items-center gap-1">
+                    <div className="mt-4 sm:mt-5 pt-4 flex flex-col min-[380px]:flex-row min-[380px]:items-center justify-between gap-2.5">
+                      <span className="font-label-sm text-outline flex items-center gap-1 shrink-0">
                         <span className="material-symbols-outlined text-[14px]">schedule</span>
                         {item.dateLabel}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isMatch && item.matchId && (
                           <button
                             type="button"
                             onClick={() =>
                               onNavigate('ai-matches', { matchId: item.matchId })
                             }
-                            className="px-3 py-2 rounded-xl bg-tertiary-container hover:bg-tertiary text-on-tertiary font-label-md font-semibold transition-colors cursor-pointer"
+                            className="flex-1 min-[380px]:flex-initial min-h-[44px] px-3 py-2 rounded-xl bg-tertiary-container hover:bg-tertiary text-on-tertiary font-label-md font-semibold transition-colors cursor-pointer whitespace-nowrap"
                           >
                             Review Match
                           </button>
@@ -335,7 +335,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                         <button
                           type="button"
                           onClick={() => onNavigate('item-details', { itemId: item.id })}
-                          className="px-3.5 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-colors cursor-pointer"
+                          className="flex-1 min-[380px]:flex-initial min-h-[44px] px-3.5 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary-container font-label-md font-semibold transition-colors cursor-pointer whitespace-nowrap"
                         >
                           View Details
                         </button>

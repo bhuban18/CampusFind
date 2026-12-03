@@ -16,6 +16,7 @@ interface MatchReviewPageProps {
   contactRequests: ContactRequest[];
   activeMatchId: string;
   currentUser: UserAccount;
+  sessionToken: string | null;
   onSelectMatchId: (id: string) => void;
   onNavigate: (
     route: PageRoute,
@@ -50,6 +51,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
   contactRequests,
   activeMatchId,
   currentUser,
+  sessionToken,
   onSelectMatchId,
   onNavigate,
   onAcceptMatch,
@@ -94,11 +96,17 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
 
   const handleRunGeminiRecheck = async () => {
     if (!activeMatch || !lostItem || !foundItem) return;
+    if (!sessionToken) {
+      onShowToast('Please sign in with your @tezu.ac.in account to run Gemini re-evaluation.', 'info');
+      onOpenAuth();
+      return;
+    }
     setIsEvaluating(true);
     try {
       const data = await safeFetchJson<{
         overallScore: number;
         badgeText?: string;
+        explanation?: string;
         shapeScore: number;
         shapeReasoning: string;
         spatiotemporalScore: number;
@@ -107,21 +115,30 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
         textureReasoning: string;
       }>('/api/evaluate-match', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
         body: JSON.stringify({
+          lostItemId: lostItem.id,
+          foundItemId: foundItem.id,
           lostItem: {
+            id: lostItem.id,
             title: lostItem.title,
             category: lostItem.category,
             location: `${lostItem.location} (${lostItem.subLocation})`,
             dateLabel: lostItem.dateLabel,
             description: lostItem.description,
+            imageUrl: lostItem.imageUrl,
           },
           foundItem: {
+            id: foundItem.id,
             title: foundItem.title,
             category: foundItem.category,
             location: `${foundItem.location} (${foundItem.subLocation})`,
             dateLabel: foundItem.dateLabel,
             description: foundItem.description,
+            imageUrl: foundItem.imageUrl,
           },
         }),
       });
@@ -129,6 +146,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
         ...activeMatch,
         overallScore: data.overallScore,
         scoreSummary: data.badgeText || activeMatch.scoreSummary,
+        explanation: data.explanation || activeMatch.explanation,
         aiMode: 'gemini-ai',
         modelVersion: 'Gemini 4 Hydrogen VisionNet',
         diagnostics: [
@@ -152,10 +170,10 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
           },
         ],
       });
-      onShowToast('Gemini AI match assessment updated.', 'success');
+      onShowToast('Gemini AI visual match assessment updated.', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to run Gemini re-evaluation.';
-      onShowToast(msg, 'info');
+      onShowToast(msg, 'error');
     } finally {
       setIsEvaluating(false);
     }
@@ -175,18 +193,18 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             ? `${rejectedCount} dismissed match suggestion(s) have been hidden from active review. Submit a new Lost or Found report to trigger fresh AI matching.`
             : 'Submit a new Lost or Found item report to compare against existing Tezpur University listings.'}
         </p>
-        <div className="flex items-center justify-center gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
           <button
             type="button"
             onClick={() => onNavigate('report-lost')}
-            className="px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
           >
             Report Lost Item
           </button>
           <button
             type="button"
             onClick={() => onNavigate('report-found')}
-            className="px-5 py-2.5 rounded-xl bg-surface-container text-primary font-label-md font-semibold cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-surface-container text-primary font-label-md font-semibold cursor-pointer"
           >
             Report Found Item
           </button>
@@ -200,30 +218,24 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
   const canActAsFinder = isFinder || isAdmin;
 
   return (
-    <div className="relative w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-space-lg space-y-space-lg">
+    <div className="relative w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-6 sm:py-space-lg space-y-6 sm:space-y-space-lg">
       {/* Top AI Disclaimer Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-amber-50/90 via-emerald-50/70 to-surface-container-lowest p-space-md sm:p-space-lg shadow-sm">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-space-md">
-          <div className="flex items-start gap-space-md">
-            <div className="shrink-0 w-11 h-11 rounded-xl bg-tertiary-fixed flex items-center justify-center text-tertiary shadow-sm">
-              <span className="material-symbols-outlined text-[24px]">auto_awesome</span>
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-amber-50/90 via-emerald-50/70 to-surface-container-lowest p-4 sm:p-space-lg shadow-sm">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-space-md">
+          <div className="flex items-start gap-3 sm:gap-space-md min-w-0">
+            <div className="shrink-0 w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-tertiary-fixed flex items-center justify-center text-tertiary shadow-sm">
+              <span className="material-symbols-outlined text-[22px] sm:text-[24px]">
+                auto_awesome
+              </span>
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-space-xs flex-wrap">
                 <span className="font-title-md font-bold text-on-surface">
-                  AI Analysis: Potential Match Suggestion
+                  Potential Match Detected!
                 </span>
-                <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm font-semibold ${
-                    activeMatch.aiMode === 'gemini-ai'
-                      ? 'bg-secondary-container text-on-secondary-container'
-                      : 'bg-tertiary-fixed text-on-tertiary-fixed'
-                  }`}
-                >
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm font-semibold bg-secondary-container text-on-secondary-container">
                   <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                  {activeMatch.aiMode === 'gemini-ai'
-                    ? 'Gemini Vision AI'
-                    : 'Demo Metadata / Seeded Match'}
+                  Gemini Vision AI
                 </span>
               </div>
               <p className="font-body-sm text-on-surface-variant max-w-4xl">
@@ -234,15 +246,15 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-space-xs self-end sm:self-center shrink-0">
+          <div className="flex items-center gap-space-xs w-full sm:w-auto shrink-0">
             <button
               type="button"
               onClick={handleRunGeminiRecheck}
               disabled={isEvaluating}
-              className="font-label-sm bg-primary text-on-primary hover:bg-primary-container px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[44px] justify-center font-label-sm bg-primary text-on-primary hover:bg-primary-container px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               <span
-                className={`material-symbols-outlined text-[15px] ${
+                className={`material-symbols-outlined text-[16px] ${
                   isEvaluating ? 'animate-spin' : ''
                 }`}
               >
@@ -256,7 +268,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
 
       {/* Match Queue Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-container-low p-2.5 rounded-2xl">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-label-md text-on-surface-variant px-2">Active Match Queue:</span>
           {visibleMatches.map((m) => {
             const active = m.id === activeMatch.id;
@@ -266,17 +278,17 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 key={m.id}
                 type="button"
                 onClick={() => onSelectMatchId(m.id)}
-                className={`px-3.5 py-1.5 rounded-xl font-label-md transition-all cursor-pointer flex items-center gap-2 tabular-nums ${
+                className={`min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl font-label-md transition-all cursor-pointer flex items-center gap-2 tabular-nums max-w-full ${
                   active
                     ? 'bg-primary text-on-primary shadow-sm'
                     : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <span>
+                <span className="truncate">
                   #{m.id} • {mLost?.title.split(' ').slice(0, 2).join(' ') || 'Item'}
                 </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                     active
                       ? 'bg-secondary-container text-on-secondary-container'
                       : 'bg-surface-container text-primary'
@@ -297,12 +309,12 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
 
       {/* Header & Breadcrumbs */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-space-md">
-        <div className="space-y-space-xs">
-          <div className="flex items-center gap-2 font-label-md text-on-surface-variant">
+        <div className="space-y-space-xs min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 font-label-md text-on-surface-variant">
             <button
               type="button"
               onClick={() => onNavigate('dashboard')}
-              className="hover:text-primary transition-colors cursor-pointer"
+              className="hover:text-primary transition-colors cursor-pointer min-h-[36px]"
             >
               Dashboard
             </button>
@@ -311,30 +323,30 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             <span className="material-symbols-outlined text-[14px]">chevron_right</span>
             <span className="text-primary font-semibold">Match #{activeMatch.id}</span>
           </div>
-          <h1 className="font-headline-lg md:font-display-lg font-bold text-on-surface tracking-tight">
+          <h1 className="font-headline-lg md:font-display-lg font-bold text-on-surface tracking-tight break-words">
             {activeMatch.headline}
           </h1>
-          <p className="font-body-md text-on-surface-variant flex items-center gap-2">
-            <span className="material-symbols-outlined text-secondary text-[18px]">
+          <p className="font-body-md text-on-surface-variant flex items-start sm:items-center gap-2">
+            <span className="material-symbols-outlined text-secondary text-[18px] shrink-0 mt-0.5 sm:mt-0">
               location_on
             </span>
-            <span>{activeMatch.subtitleLocation}</span>
+            <span className="break-words">{activeMatch.subtitleLocation}</span>
           </p>
         </div>
 
-        <div className="flex items-center gap-space-sm shrink-0">
+        <div className="flex flex-wrap items-center gap-space-sm shrink-0">
           <span className="font-label-sm text-on-surface-variant">
             Session ID:{' '}
             <code className="text-primary font-bold font-mono">{activeMatch.sessionId}</code>
           </span>
-          <span className="px-3 py-1 rounded-full bg-surface-container text-primary font-label-sm font-bold uppercase">
-            {activeMatch.status}
+          <span className="px-3 py-1 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm font-bold uppercase">
+            {activeMatch.status === 'pending' ? 'Awaiting Finder Review' : activeMatch.status}
           </span>
         </div>
       </div>
 
       {/* Main Comparison Split View */}
-      <div className="relative bg-surface-container-lowest rounded-3xl p-space-md sm:p-space-xl shadow-[0_4px_24px_-2px_rgba(19,78,63,0.08)]">
+      <div className="relative bg-surface-container-lowest rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 lg:p-space-xl shadow-[0_4px_24px_-2px_rgba(19,78,63,0.08)]">
         {/* Desktop Floating Score Circle */}
         <div className="hidden lg:flex flex-col items-center justify-center absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none">
           <div className="bg-surface-container-lowest p-2 rounded-full shadow-[0_12px_32px_-4px_rgba(19,78,63,0.18)]">
@@ -352,10 +364,30 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-space-xl relative">
+        {/* Mobile & Tablet Inline Score Banner */}
+        <div className="flex lg:hidden items-center justify-center mb-4 sm:mb-6">
+          <div className="w-full bg-gradient-to-r from-primary-container to-secondary p-3.5 sm:p-space-md rounded-2xl text-on-primary flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 tabular-nums min-w-0">
+              <span className="text-headline-md font-extrabold shrink-0">
+                {activeMatch.overallScore}%
+              </span>
+              <div className="flex flex-col min-w-0">
+                <span className="font-label-sm uppercase tracking-wider font-semibold">
+                  AI Match Suggestion
+                </span>
+                <span className="font-body-sm opacity-90 truncate">{activeMatch.scoreSummary}</span>
+              </div>
+            </div>
+            <span className="material-symbols-outlined text-[26px] text-secondary-container shrink-0">
+              auto_awesome
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6 lg:gap-12 relative">
           {/* Left Column: Reported Lost Item */}
-          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-space-md sm:p-space-lg rounded-2xl relative">
-            <div className="flex items-center justify-between">
+          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-3.5 sm:p-space-lg rounded-2xl relative min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-error-container text-on-error-container font-label-sm font-bold uppercase tracking-wider">
                 <span className="w-2 h-2 rounded-full bg-error" />
                 Reported Lost Item
@@ -363,7 +395,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('item-details', { itemId: lostItem.id })}
-                className="font-label-sm text-primary hover:underline font-mono cursor-pointer"
+                className="font-label-sm text-primary hover:underline font-mono cursor-pointer min-h-[36px]"
               >
                 Log Ref: {lostItem.refCode} →
               </button>
@@ -373,12 +405,12 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <ResilientImage
                 src={lostItem.imageUrl}
                 alt={lostItem.title}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
                 fallbackTitle={lostItem.title}
               />
-              <div className="absolute bottom-3 left-3 bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px]">person</span>
-                <span>
+              <div className="absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] shrink-0">person</span>
+                <span className="truncate">
                   {lostItem.reporterName} ({lostItem.reporterMeta})
                 </span>
               </div>
@@ -388,35 +420,38 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                   onZoomImage(lostItem.imageUrl, `Lost: ${lostItem.title} (${lostItem.refCode})`)
                 }
                 title="Zoom in"
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
+                aria-label="Zoom lost item photo"
+                className="absolute top-3 right-3 w-10 h-10 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+                <span className="material-symbols-outlined text-[20px]">zoom_in</span>
               </button>
             </div>
 
-            <div className="space-y-space-sm pt-space-xs">
+            <div className="space-y-space-sm pt-space-xs min-w-0">
               <div>
-                <h2 className="font-headline-sm font-bold text-on-surface">{lostItem.title}</h2>
+                <h2 className="font-headline-sm font-bold text-on-surface break-words">
+                  {lostItem.title}
+                </h2>
                 <span className="font-label-md text-secondary font-medium">
                   Category: {lostItem.category}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-space-sm font-body-sm">
-                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm font-body-sm">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl min-w-0">
                   <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                     Reported Lost At
                   </span>
-                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5">
-                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5 min-w-0">
+                    <span className="material-symbols-outlined text-secondary text-[16px] shrink-0">
                       pin_drop
                     </span>
                     <span className="truncate">{lostItem.location}</span>
                   </span>
-                  <span className="text-on-surface-variant text-label-sm block">
+                  <span className="text-on-surface-variant text-label-sm block break-words">
                     {lostItem.subLocation}
                   </span>
                 </div>
-                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl min-w-0">
                   <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                     Date &amp; Time
                   </span>
@@ -432,32 +467,14 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                   Owner Description
                 </span>
-                <p className="font-body-sm text-on-surface">{lostItem.description}</p>
+                <p className="font-body-sm text-on-surface break-words">{lostItem.description}</p>
               </div>
-            </div>
-          </div>
-
-          {/* Mobile Center Score Bar */}
-          <div className="flex lg:hidden items-center justify-center my-space-xs">
-            <div className="w-full bg-gradient-to-r from-primary-container to-secondary p-space-md rounded-2xl text-on-primary flex items-center justify-between">
-              <div className="flex items-center gap-3 tabular-nums">
-                <span className="text-headline-md font-extrabold">{activeMatch.overallScore}%</span>
-                <div className="flex flex-col">
-                  <span className="font-label-sm uppercase tracking-wider font-semibold">
-                    AI Match Suggestion
-                  </span>
-                  <span className="font-body-sm opacity-90">{activeMatch.scoreSummary}</span>
-                </div>
-              </div>
-              <span className="material-symbols-outlined text-[28px] text-secondary-container">
-                auto_awesome
-              </span>
             </div>
           </div>
 
           {/* Right Column: Reported Found Item */}
-          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-space-md sm:p-space-lg rounded-2xl relative">
-            <div className="flex items-center justify-between">
+          <div className="flex flex-col space-y-space-md bg-surface-container-low/60 p-3.5 sm:p-space-lg rounded-2xl relative min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container font-label-sm font-bold uppercase tracking-wider">
                 <span className="w-2 h-2 rounded-full bg-secondary" />
                 Reported Found Item
@@ -465,7 +482,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('item-details', { itemId: foundItem.id })}
-                className="font-label-sm text-primary hover:underline font-mono cursor-pointer"
+                className="font-label-sm text-primary hover:underline font-mono cursor-pointer min-h-[36px]"
               >
                 Log Ref: {foundItem.refCode} →
               </button>
@@ -475,12 +492,12 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <ResilientImage
                 src={foundItem.imageUrl}
                 alt={foundItem.title}
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
                 fallbackTitle={foundItem.title}
               />
-              <div className="absolute bottom-3 left-3 bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px]">badge</span>
-                <span>
+              <div className="absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] bg-inverse-surface/80 backdrop-blur-md text-inverse-on-surface font-label-sm px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[16px] shrink-0">badge</span>
+                <span className="truncate">
                   {foundItem.reporterName} ({foundItem.reporterMeta})
                 </span>
               </div>
@@ -490,35 +507,38 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                   onZoomImage(foundItem.imageUrl, `Found: ${foundItem.title} (${foundItem.refCode})`)
                 }
                 title="Zoom in"
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
+                aria-label="Zoom found item photo"
+                className="absolute top-3 right-3 w-10 h-10 rounded-full bg-surface-container-lowest/90 backdrop-blur text-primary flex items-center justify-center shadow-md hover:bg-surface-container-lowest transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[18px]">zoom_in</span>
+                <span className="material-symbols-outlined text-[20px]">zoom_in</span>
               </button>
             </div>
 
-            <div className="space-y-space-sm pt-space-xs">
+            <div className="space-y-space-sm pt-space-xs min-w-0">
               <div>
-                <h2 className="font-headline-sm font-bold text-on-surface">{foundItem.title}</h2>
+                <h2 className="font-headline-sm font-bold text-on-surface break-words">
+                  {foundItem.title}
+                </h2>
                 <span className="font-label-md text-secondary font-medium">
                   Category: {foundItem.category}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-space-sm font-body-sm">
-                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm font-body-sm">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl min-w-0">
                   <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                     Recovered Location
                   </span>
-                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5">
-                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                  <span className="font-title-md font-semibold text-on-surface flex items-center gap-1 mt-0.5 min-w-0">
+                    <span className="material-symbols-outlined text-secondary text-[16px] shrink-0">
                       pin_drop
                     </span>
                     <span className="truncate">{foundItem.location}</span>
                   </span>
-                  <span className="text-on-surface-variant text-label-sm block">
+                  <span className="text-on-surface-variant text-label-sm block break-words">
                     {foundItem.subLocation}
                   </span>
                 </div>
-                <div className="bg-surface-container-lowest p-space-sm rounded-xl">
+                <div className="bg-surface-container-lowest p-space-sm rounded-xl min-w-0">
                   <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                     Date &amp; Time
                   </span>
@@ -534,7 +554,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 <span className="font-label-sm text-on-surface-variant block uppercase tracking-wider">
                   Finder Notes
                 </span>
-                <p className="font-body-sm text-on-surface">{foundItem.description}</p>
+                <p className="font-body-sm text-on-surface break-words">{foundItem.description}</p>
               </div>
             </div>
           </div>
@@ -543,10 +563,10 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
 
       {/* Diagnostics & Protocol */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-space-lg">
-        <div className="lg:col-span-2 bg-surface-container-lowest rounded-3xl p-space-lg space-y-space-md shadow-sm">
+        <div className="lg:col-span-2 bg-surface-container-lowest rounded-2xl sm:rounded-3xl p-4 sm:p-space-lg space-y-space-md shadow-sm min-w-0">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[22px]">
+              <span className="material-symbols-outlined text-primary text-[22px] shrink-0">
                 psychology
               </span>
               <h3 className="font-headline-sm font-bold text-on-surface">
@@ -558,7 +578,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             </span>
           </div>
 
-          <p className="font-body-sm text-on-surface-variant bg-surface-container-low/60 p-3 rounded-xl">
+          <p className="font-body-sm text-on-surface-variant bg-surface-container-low/60 p-3 rounded-xl leading-relaxed break-words">
             <strong>Match Summary:</strong> {activeMatch.explanation}
           </p>
 
@@ -566,11 +586,11 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             {activeMatch.diagnostics.map((diag) => (
               <div
                 key={diag.id}
-                className="bg-surface-container-low/50 p-space-md rounded-2xl space-y-2"
+                className="bg-surface-container-low/50 p-3.5 sm:p-space-md rounded-2xl space-y-2"
               >
-                <div className="flex items-center justify-between font-label-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-label-md">
                   <span className="text-on-surface font-semibold flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-secondary text-[16px]">
+                    <span className="material-symbols-outlined text-secondary text-[16px] shrink-0">
                       {diag.icon}
                     </span>
                     <span>{diag.title}</span>
@@ -585,7 +605,9 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                     style={{ width: `${Math.min(100, Math.max(0, diag.score))}%` }}
                   />
                 </div>
-                <p className="font-body-sm text-on-surface-variant">{diag.reasoning}</p>
+                <p className="font-body-sm text-on-surface-variant leading-relaxed break-words">
+                  {diag.reasoning}
+                </p>
               </div>
             ))}
           </div>
@@ -640,22 +662,25 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
       </div>
 
       {/* Finder Decision & Contact Owner Workflow Panel */}
-      <div className="bg-surface-container-lowest rounded-3xl p-space-lg sm:p-space-xl shadow-md space-y-space-lg">
-        <div className="border-b border-surface-container pb-space-md flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
+      <div className="bg-surface-container-lowest rounded-2xl sm:rounded-3xl p-4 sm:p-space-xl shadow-md space-y-space-lg">
+        <div className="border-b border-surface-container pb-space-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="font-headline-md font-bold text-on-surface">
               Finder Decision &amp; Owner Contact Workflow
             </h3>
-            <p className="font-body-md text-on-surface-variant">
+            <p className="font-body-md text-on-surface-variant break-words">
               Assigned Finder: <strong>{finderUser?.name || foundItem.reporterName}</strong> •
-              Current Status: <strong className="uppercase">{activeMatch.status}</strong>
+              Current Status:{' '}
+              <strong className="uppercase">
+                {activeMatch.status === 'pending' ? 'Awaiting Finder Review' : activeMatch.status}
+              </strong>
             </p>
           </div>
           {!canActAsFinder && (
             <button
               type="button"
               onClick={onOpenAuth}
-              className="px-4 py-2 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md font-semibold hover:bg-tertiary-fixed-dim cursor-pointer shrink-0"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-tertiary-fixed text-on-tertiary-fixed font-label-md font-semibold hover:bg-tertiary-fixed-dim cursor-pointer shrink-0"
             >
               Sign In as Finder
             </button>
@@ -663,15 +688,15 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
         </div>
 
         {!canActAsFinder ? (
-          <div className="rounded-2xl bg-surface-container-low p-space-lg flex items-start gap-3">
+          <div className="rounded-2xl bg-surface-container-low p-4 sm:p-space-lg flex items-start gap-3">
             <span className="material-symbols-outlined text-secondary text-[24px] shrink-0">
               lock_person
             </span>
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <h4 className="font-title-md font-bold text-on-surface">
                 Awaiting Finder Review ({finderUser?.name || foundItem.reporterName})
               </h4>
-              <p className="font-body-sm text-on-surface-variant">
+              <p className="font-body-sm text-on-surface-variant break-words">
                 You are currently signed in as <strong>{currentUser.name}</strong>. Under
                 CampusFind&apos;s privacy workflow, only the finder who reported the found item can
                 confirm whether this potential match looks right and contact the owner. Sign in
@@ -688,7 +713,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 type="checkbox"
                 checked={verifiedCheck}
                 onChange={(e) => setVerifiedCheck(e.target.checked)}
-                className="mt-1 w-5 h-5 rounded text-primary focus:ring-primary accent-primary cursor-pointer"
+                className="mt-1 w-5 h-5 rounded text-primary focus:ring-primary accent-primary cursor-pointer shrink-0"
               />
               <span className="font-body-md text-on-surface group-hover:text-primary transition-colors">
                 I have compared both item photographs, categories, locations, and descriptions, and
@@ -696,7 +721,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               </span>
             </label>
 
-            <div className="flex flex-wrap items-center gap-space-sm pt-space-xs">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-space-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -709,7 +734,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                   }
                   onAcceptMatch(activeMatch.id);
                 }}
-                className="bg-primary text-on-primary hover:bg-primary-container px-space-xl py-3 rounded-xl font-label-lg font-bold flex items-center gap-space-xs shadow-md transition-all cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center bg-primary text-on-primary hover:bg-primary-container px-space-xl py-3 rounded-xl font-label-lg font-bold flex items-center gap-space-xs shadow-md transition-all cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">check_circle</span>
                 <span>Accept Potential Match</span>
@@ -718,7 +743,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onRejectMatch(activeMatch.id)}
-                className="text-error bg-error-container/30 hover:bg-error-container/60 px-space-lg py-3 rounded-xl font-label-lg font-semibold flex items-center gap-space-xs transition-colors cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center text-error bg-error-container/30 hover:bg-error-container/60 px-space-lg py-3 rounded-xl font-label-lg font-semibold flex items-center gap-space-xs transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
                 <span>Reject Match</span>
@@ -727,8 +752,8 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
           </div>
         ) : activeMatch.status === 'accepted' ? (
           <div className="space-y-4 max-w-3xl">
-            <div className="rounded-xl bg-secondary-container/40 text-on-secondary-container px-4 py-3 font-body-sm font-semibold flex items-center gap-2">
-              <span className="material-symbols-outlined text-[20px]">check_circle</span>
+            <div className="rounded-xl bg-secondary-container/40 text-on-secondary-container px-4 py-3 font-body-sm font-semibold flex items-start sm:items-center gap-2">
+              <span className="material-symbols-outlined text-[20px] shrink-0">check_circle</span>
               <span>
                 Match accepted! Now send a safe handover contact request to the owner (
                 {lostItem.reporterName}).
@@ -736,13 +761,17 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-surface-container-low rounded-xl p-3.5">
+              <div className="bg-surface-container-low rounded-xl p-3.5 min-w-0">
                 <span className="font-label-sm text-on-surface-variant block">Lost Item</span>
-                <strong className="font-title-md text-on-surface">{lostItem.title}</strong>
+                <strong className="font-title-md text-on-surface break-words">
+                  {lostItem.title}
+                </strong>
               </div>
-              <div className="bg-surface-container-low rounded-xl p-3.5">
+              <div className="bg-surface-container-low rounded-xl p-3.5 min-w-0">
                 <span className="font-label-sm text-on-surface-variant block">Found Item</span>
-                <strong className="font-title-md text-on-surface">{foundItem.title}</strong>
+                <strong className="font-title-md text-on-surface break-words">
+                  {foundItem.title}
+                </strong>
               </div>
             </div>
 
@@ -757,7 +786,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 id="meetingLocation"
                 value={meetingLocation}
                 onChange={(e) => setMeetingLocation(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm cursor-pointer"
+                className="w-full min-w-0 h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm cursor-pointer"
               >
                 {MEETING_LOCATIONS.map((loc) => (
                   <option key={loc} value={loc}>
@@ -776,11 +805,11 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 rows={3}
                 value={messageText}
                 onChange={(e) => setMessageText(e.target.value)}
-                className="w-full p-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm"
+                className="w-full min-w-0 p-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -790,7 +819,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                   }
                   onSendContactRequest(activeMatch.id, meetingLocation, messageText.trim());
                 }}
-                className="bg-primary text-on-primary hover:bg-primary-container px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center bg-primary text-on-primary hover:bg-primary-container px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">mail</span>
                 <span>Contact Owner &amp; Arrange Handover</span>
@@ -798,7 +827,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onRejectMatch(activeMatch.id)}
-                className="text-error hover:bg-error-container/40 px-4 py-3 rounded-xl font-label-md font-semibold cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center text-error hover:bg-error-container/40 px-4 py-3 rounded-xl font-label-md font-semibold cursor-pointer"
               >
                 Cancel / Reject Match
               </button>
@@ -817,17 +846,20 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 </span>
               </div>
               {existingRequest?.messages.map((m) => (
-                <p key={m.id} className="font-body-sm bg-surface-container-lowest/70 p-3 rounded-xl">
+                <p
+                  key={m.id}
+                  className="font-body-sm bg-surface-container-lowest/70 p-3 rounded-xl break-words"
+                >
                   <strong>{m.senderName}:</strong> {m.text}
                 </p>
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <button
                 type="button"
                 onClick={() => onMarkMatchReturned(activeMatch.id)}
-                className="bg-secondary text-on-secondary hover:bg-primary px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center bg-secondary text-on-secondary hover:bg-primary px-6 py-3 rounded-xl font-label-lg font-bold flex items-center gap-2 shadow-md cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">task_alt</span>
                 <span>Mark as Returned (Complete Handover)</span>
@@ -835,17 +867,17 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('dashboard')}
-                className="bg-surface-container text-primary px-5 py-3 rounded-xl font-label-md font-semibold hover:bg-surface-container-high cursor-pointer"
+                className="w-full sm:w-auto min-h-[46px] justify-center bg-surface-container text-primary px-5 py-3 rounded-xl font-label-md font-semibold hover:bg-surface-container-high cursor-pointer"
               >
                 Open Contact Requests in Dashboard
               </button>
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl bg-secondary-container/40 text-on-secondary-container p-5 flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-3">
-              <span className="material-symbols-outlined text-[28px]">verified</span>
-              <div>
+          <div className="rounded-2xl bg-secondary-container/40 text-on-secondary-container p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3 min-w-0">
+              <span className="material-symbols-outlined text-[28px] shrink-0">verified</span>
+              <div className="min-w-0">
                 <h4 className="font-title-md font-bold">Item Successfully Returned</h4>
                 <p className="font-body-sm">
                   Both lost and found reports are marked as Returned and archived from active
@@ -856,7 +888,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('dashboard')}
-              className="px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer shrink-0"
             >
               View in Dashboard
             </button>

@@ -1,0 +1,17 @@
+{
+  "users": [
+    {
+      "id": "user-admin",
+      "name": "CampusFind Administrator",
+      "initials": "AD",
+      "rollNo": "TU-ADMIN-01",
+      "department": "Dean of Students Welfare (DSW)",
+      "hostel": "Administration Wing",
+      "email": "csbcs26a017@tezu.ac.in",
+      "emailVerified": true,
+      "role": "admin",
+      "stewardPoints": 0,
+      "passwordHash": "f27ddfcb1b82c3c4fe135ca7cb760969:058aaa4e495b1f2d446b1245838465ebdda3bea4e72a39f93c2cf1d91f993b148e801ad869dd7c4ecd20a0c856f9ac74d3ebedf41304840062f34cc95d78d748"
+    }
+  ]
+}

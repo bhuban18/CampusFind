@@ -64,12 +64,26 @@
 }
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html,
   body {
     margin: 0;
     padding: 0;
+    max-width: 100%;
+    overflow-x: clip;
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     overscroll-behavior: none;
+  }
+
+  input,
+  select,
+  textarea {
+    max-width: 100%;
   }
 
   ::-webkit-scrollbar {
@@ -104,8 +118,8 @@
 /* Stitch Design System Typography Tokens */
 .font-display-lg {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 3rem;
-  line-height: 3.5rem;
+  font-size: clamp(1.875rem, 4.2vw, 3rem);
+  line-height: 1.18;
   letter-spacing: -0.025em;
   font-weight: 700;
 }
@@ -118,50 +132,49 @@
   font-weight: 700;
 }
 
-@media (max-width: 767px) {
-  .font-display-lg {
-    font-size: 2.25rem;
-    line-height: 2.75rem;
-    letter-spacing: -0.02em;
-  }
-}
-
 .font-headline-lg {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 2rem;
-  line-height: 2.5rem;
+  font-size: clamp(1.5rem, 2.8vw, 2rem);
+  line-height: 1.25;
   letter-spacing: -0.02em;
   font-weight: 600;
 }
 
 .font-headline-md {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 1.5rem;
-  line-height: 2rem;
+  font-size: clamp(1.25rem, 2.2vw, 1.5rem);
+  line-height: 1.32;
   letter-spacing: -0.015em;
   font-weight: 600;
 }
 
 .font-headline-sm {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 1.25rem;
-  line-height: 1.75rem;
+  font-size: clamp(1.1rem, 1.6vw, 1.25rem);
+  line-height: 1.38;
   letter-spacing: -0.01em;
   font-weight: 600;
 }
 
 .font-title-md {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 1.125rem;
-  line-height: 1.5rem;
+  font-size: 1.0625rem;
+  line-height: 1.45rem;
   letter-spacing: -0.005em;
   font-weight: 600;
 }
 
+@media (min-width: 640px) {
+  .font-title-md {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+  }
+}
+
 .font-body-lg {
   font-family: "Plus Jakarta Sans", sans-serif;
-  font-size: 1.125rem;
-  line-height: 1.75rem;
+  font-size: clamp(1rem, 1.5vw, 1.125rem);
+  line-height: 1.6;
   font-weight: 400;
 }
 

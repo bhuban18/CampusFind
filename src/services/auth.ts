@@ -5,7 +5,11 @@ export interface AuthStatusResponse {
   authenticated: boolean;
   user: UserAccount | null;
   adminSetupRequired: boolean;
-  users: UserAccount[];
+}
+
+export interface RegisterChallengeResponse {
+  challengeToken: string;
+  question: string;
 }
 
 export interface RegisterResponse {
@@ -20,7 +24,6 @@ export interface VerifyEmailResponse {
   ok: boolean;
   token: string;
   user: UserAccount;
-  users: UserAccount[];
   message: string;
 }
 
@@ -28,7 +31,6 @@ export interface LoginResponse {
   ok: boolean;
   token: string;
   user: UserAccount;
-  users: UserAccount[];
 }
 
 export interface ChangeEmailResponse {
@@ -39,10 +41,26 @@ export interface ChangeEmailResponse {
   message: string;
 }
 
+export interface RegisteredStudentsStats {
+  totalRegisteredStudents: number;
+  verifiedStudents: number;
+  pendingVerificationStudents: number;
+  recentRegistrations24h: number;
+}
+
+export interface AdminRegisteredStudentsResponse {
+  stats: RegisteredStudentsStats;
+  students: UserAccount[];
+}
+
 export async function fetchAuthStatus(token: string | null): Promise<AuthStatusResponse> {
   return safeFetchJson<AuthStatusResponse>('/api/auth/status', {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+}
+
+export async function fetchRegisterChallenge(): Promise<RegisterChallengeResponse> {
+  return safeFetchJson<RegisterChallengeResponse>('/api/auth/register-challenge');
 }
 
 export async function registerTezuAccount(payload: {
@@ -52,6 +70,9 @@ export async function registerTezuAccount(payload: {
   hostel: string;
   email: string;
   password: string;
+  challengeToken: string;
+  challengeAnswer: string;
+  website?: string;
 }): Promise<RegisterResponse> {
   return safeFetchJson<RegisterResponse>('/api/auth/register', {
     method: 'POST',
@@ -110,4 +131,29 @@ export async function changeInstitutionalEmail(
     },
     body: JSON.stringify({ newEmail }),
   });
+}
+
+export async function fetchAdminRegisteredStudents(
+  token: string
+): Promise<AdminRegisteredStudentsResponse> {
+  return safeFetchJson<AdminRegisteredStudentsResponse>('/api/admin/registered-students', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+export async function deleteAdminRegisteredStudent(
+  token: string,
+  studentId: string
+): Promise<{ ok: boolean } & AdminRegisteredStudentsResponse> {
+  return safeFetchJson<{ ok: boolean } & AdminRegisteredStudentsResponse>(
+    `/api/admin/registered-students/${encodeURIComponent(studentId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
 }

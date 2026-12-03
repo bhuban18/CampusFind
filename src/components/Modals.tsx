@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  DEFAULT_REGISTRATION_HOSTEL,
+  MENS_HOSTELS,
+  WOMENS_HOSTELS,
+} from '../data/campusZones';
+import {
+  fetchRegisterChallenge,
   loginTezuAccount,
   registerTezuAccount,
   resendVerificationLink,
@@ -36,17 +42,18 @@ export const ZoomModal: React.FC<ZoomModalProps> = ({ image, onClose }) => {
           <button
             type="button"
             onClick={onClose}
-            className="text-on-surface-variant hover:text-on-surface cursor-pointer"
+            aria-label="Close image preview"
+            className="text-on-surface-variant hover:text-on-surface cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
-        <div className="bg-on-surface/5 max-h-[75vh] flex items-center justify-center overflow-hidden">
+        <div className="bg-on-surface/5 max-h-[75dvh] flex items-center justify-center overflow-hidden">
           <img
             src={image.url}
             alt={image.caption}
             referrerPolicy="no-referrer"
-            className="w-full max-h-[75vh] object-contain"
+            className="w-full max-h-[75dvh] object-contain"
           />
         </div>
       </div>
@@ -56,22 +63,24 @@ export const ZoomModal: React.FC<ZoomModalProps> = ({ image, onClose }) => {
 
 interface AuthModalProps {
   open: boolean;
+  initialTab?: 'login' | 'register';
   currentUser: UserAccount | null;
   adminSetupRequired: boolean;
   onClose: () => void;
-  onAuthenticated: (token: string, user: UserAccount, allUsers: UserAccount[], message?: string) => void;
+  onAuthenticated: (token: string, user: UserAccount, message?: string) => void;
   onSignOut: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
+  initialTab = 'login',
   currentUser,
   adminSetupRequired,
   onClose,
   onAuthenticated,
   onSignOut,
 }) => {
-  const [tab, setTab] = useState<'login' | 'register'>('login');
+  const [tab, setTab] = useState<'login' | 'register'>(initialTab);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -85,9 +94,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regName, setRegName] = useState('');
   const [regRollNo, setRegRollNo] = useState('');
   const [regDepartment, setRegDepartment] = useState('B.Tech Computer Science & Engineering');
-  const [regHostel, setRegHostel] = useState("Nilachal Men's Hostel");
+  const [regHostel, setRegHostel] = useState(DEFAULT_REGISTRATION_HOSTEL);
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [challengeQuestion, setChallengeQuestion] = useState('');
+  const [challengeAnswer, setChallengeAnswer] = useState('');
+  const [challengeLoading, setChallengeLoading] = useState(false);
 
   // Pending Verification state
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
@@ -96,6 +110,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const loadChallenge = useCallback(async () => {
+    setChallengeLoading(true);
+    try {
+      const ch = await fetchRegisterChallenge();
+      setChallengeToken(ch.challengeToken);
+      setChallengeQuestion(ch.question);
+      setChallengeAnswer('');
+    } catch {
+      setChallengeToken('');
+      setChallengeQuestion('Unable to load verification check');
+    } finally {
+      setChallengeLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setShowAdminSetup(false);
+      setErrorMsg(null);
+    }
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    if (open && tab === 'register') {
+      void loadChallenge();
+    }
+  }, [open, tab, loadChallenge]);
 
   if (!open) return null;
 
@@ -122,7 +165,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setBusy(true);
     try {
       const res = await loginTezuAccount(check.normalizedEmail, loginPassword);
-      onAuthenticated(res.token, res.user, res.users, `Signed in as ${res.user.name} (${res.user.email})`);
+      onAuthenticated(res.token, res.user, `Signed in as ${res.user.name} (${res.user.email})`);
       setLoginPassword('');
       onClose();
     } catch (err: unknown) {
@@ -157,6 +200,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg('Password must be at least 8 characters long.');
       return;
     }
+    if (!challengeToken || !challengeAnswer.trim()) {
+      setErrorMsg('Please answer the human verification question.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -167,13 +214,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         hostel: regHostel.trim(),
         email: check.normalizedEmail,
         password: regPassword,
+        challengeToken,
+        challengeAnswer: challengeAnswer.trim(),
+        website: honeypotWebsite,
       });
       setPendingEmail(res.email);
       setVerificationLink(res.previewVerificationLink || null);
       setInfoMsg(res.message);
       setRegPassword('');
+      setChallengeAnswer('');
+      void loadChallenge();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Registration failed.');
+      void loadChallenge();
     } finally {
       setBusy(false);
     }
@@ -189,7 +242,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await verifyInstitutionalEmail(token);
       setPendingEmail(null);
       setVerificationLink(null);
-      onAuthenticated(res.token, res.user, res.users, res.message);
+      onAuthenticated(res.token, res.user, res.message);
       onClose();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Verification failed.');
@@ -228,7 +281,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onAuthenticated(
         res.token,
         res.user,
-        res.users,
         `Administrator (${INITIAL_ADMIN_EMAIL}) initialized and signed in.`
       );
       onClose();
@@ -240,19 +292,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 my-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-secondary">verified_user</span>
-            <h3 className="font-headline-sm text-primary font-bold">
+    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 shadow-xl space-y-4 my-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="material-symbols-outlined text-secondary shrink-0">verified_user</span>
+            <h3 className="font-headline-sm text-primary font-bold truncate">
               Tezpur University Portal Access
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-on-surface-variant hover:text-on-surface cursor-pointer"
+            aria-label="Close portal modal"
+            className="text-on-surface-variant hover:text-on-surface cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -385,7 +438,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
               />
             </div>
-            <div className="flex items-center justify-between gap-2 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
               <div>
                 {adminSetupRequired && (
                   <button
@@ -395,24 +448,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setShowAdminSetup(true);
                       setErrorMsg(null);
                     }}
-                    className="font-label-sm text-primary hover:underline cursor-pointer"
+                    className="font-label-sm text-primary hover:underline cursor-pointer min-h-[36px] text-left"
                   >
                     First-time administrator setup
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                  className="px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
                 >
                   {busy ? 'Signing In...' : 'Sign In'}
                 </button>
@@ -475,8 +528,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
                 <label className="font-label-sm text-on-surface block mb-1">Roll No *</label>
                 <input
                   type="text"
@@ -487,14 +540,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
                 />
               </div>
-              <div>
-                <label className="font-label-sm text-on-surface block mb-1">Hostel</label>
-                <input
-                  type="text"
+              <div className="min-w-0">
+                <label htmlFor="regHostel" className="font-label-sm text-on-surface block mb-1">
+                  Hostel
+                </label>
+                <select
+                  id="regHostel"
                   value={regHostel}
                   onChange={(e) => setRegHostel(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
-                />
+                  className="w-full min-w-0 h-11 px-3 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f] cursor-pointer"
+                >
+                  <optgroup label="Men's Hostels">
+                    {MENS_HOSTELS.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Women's Hostels">
+                    {WOMENS_HOSTELS.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Other">
+                    <option value="Day Scholar / Off-Campus">Day Scholar / Off-Campus</option>
+                    <option value="Faculty / Staff Quarters">Faculty / Staff Quarters</option>
+                  </optgroup>
+                </select>
               </div>
             </div>
             <div>
@@ -533,18 +607,58 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+
+            {/* Anti-bot honeypot field hidden from real users */}
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="reg-website-field">Website</label>
+              <input
+                id="reg-website-field"
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={honeypotWebsite}
+                onChange={(e) => setHoneypotWebsite(e.target.value)}
+              />
+            </div>
+
+            <div className="rounded-xl bg-surface-container-low p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-label-sm text-on-surface font-semibold">
+                  Human Verification: {challengeLoading ? 'Loading...' : challengeQuestion || 'Loading...'} *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void loadChallenge()}
+                  disabled={challengeLoading}
+                  className="text-xs text-primary font-semibold hover:underline cursor-pointer"
+                >
+                  New Question
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                value={challengeAnswer}
+                onChange={(e) => setChallengeAnswer(e.target.value)}
+                placeholder="Enter the numeric answer"
+                className="w-full h-10 px-3 rounded-lg bg-surface-container-lowest text-on-surface font-body-sm focus:outline-none focus:shadow-[0_0_0_2px_#134e3f]"
+              />
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl bg-surface-container text-on-surface font-label-md cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={busy}
-                className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
+                disabled={busy || !challengeToken}
+                className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer disabled:opacity-60"
               >
                 {busy ? 'Submitting...' : 'Register & Send Verification'}
               </button>
@@ -611,17 +725,18 @@ export const InfoModal: React.FC<InfoModalProps> = ({ topic, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-primary font-headline-sm font-bold">
-            <span className="material-symbols-outlined text-secondary">shield</span>
-            <span>{topic}</span>
+    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-xl space-y-4 my-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-primary font-headline-sm font-bold min-w-0">
+            <span className="material-symbols-outlined text-secondary shrink-0">shield</span>
+            <span className="truncate">{topic}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-on-surface-variant hover:text-on-surface cursor-pointer"
+            aria-label="Close modal"
+            className="text-on-surface-variant hover:text-on-surface cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -641,7 +756,7 @@ export const InfoModal: React.FC<InfoModalProps> = ({ topic, onClose }) => {
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+            className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
           >
             Got It
           </button>

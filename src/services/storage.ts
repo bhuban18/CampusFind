@@ -1,66 +1,145 @@
 import { INITIAL_STATE } from '../data/mockData';
-import { PersistedAppState } from '../types';
+import {
+  CampusItem,
+  ContactRequest,
+  MatchNotification,
+  PersistedAppState,
+  PotentialMatchPair,
+} from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
 
-const LOCAL_STORAGE_KEY = 'campusfind_tu_prototype_v2';
+const LOCAL_STORAGE_KEY = 'campusfind_tu_portal_v3';
+const LEGACY_STORAGE_KEYS = ['campusfind_tu_prototype_v2'];
+
+const LEGACY_DEMO_ITEM_IDS = new Set([
+  'lost-casio-1',
+  'lost-backpack-2',
+  'lost-notebook-3',
+  'lost-umbrella-4',
+  'lost-usb-5',
+  'found-casio-1',
+  'found-bluebottle-2',
+  'found-keys-3',
+  'found-folder-4',
+  'found-id-5',
+  'ret-clicker-1',
+]);
+
+const LEGACY_DEMO_MATCH_IDS = new Set(['TU-8841', 'TU-8843', 'TU-8801']);
+const LEGACY_DEMO_NOTIF_IDS = new Set(['notif-1', 'notif-2']);
+const LEGACY_DEMO_REQUEST_IDS = new Set(['req-demo-1']);
+
+export function sanitizePersistedState(
+  raw: Partial<PersistedAppState> | null | undefined
+): PersistedAppState {
+  const rawItems = Array.isArray(raw?.items) ? raw.items : [];
+  const items: CampusItem[] = rawItems.filter(
+    (item): item is CampusItem =>
+      Boolean(item) &&
+      typeof item.id === 'string' &&
+      !(item as CampusItem & { isDemoSample?: boolean }).isDemoSample &&
+      !LEGACY_DEMO_ITEM_IDS.has(item.id)
+  );
+  const validItemIds = new Set(items.map((i) => i.id));
+
+  const rawMatches = Array.isArray(raw?.matches) ? raw.matches : [];
+  const matches: PotentialMatchPair[] = rawMatches
+    .filter(
+      (m): m is PotentialMatchPair =>
+        Boolean(m) &&
+        typeof m.id === 'string' &&
+        !LEGACY_DEMO_MATCH_IDS.has(m.id) &&
+        validItemIds.has(m.lostItemId) &&
+        validItemIds.has(m.foundItemId)
+    )
+    .map((m) => ({ ...m, aiMode: 'gemini-ai' as const }));
+
+  const validMatchIds = new Set(matches.map((m) => m.id));
+
+  const rawNotifications = Array.isArray(raw?.notifications) ? raw.notifications : [];
+  const notifications: MatchNotification[] = rawNotifications.filter(
+    (n): n is MatchNotification =>
+      Boolean(n) &&
+      typeof n.id === 'string' &&
+      !LEGACY_DEMO_NOTIF_IDS.has(n.id) &&
+      validMatchIds.has(n.matchId)
+  );
+
+  const rawContactRequests = Array.isArray(raw?.contactRequests) ? raw.contactRequests : [];
+  const contactRequests: ContactRequest[] = rawContactRequests.filter(
+    (r): r is ContactRequest =>
+      Boolean(r) &&
+      typeof r.id === 'string' &&
+      !LEGACY_DEMO_REQUEST_IDS.has(r.id) &&
+      validItemIds.has(r.lostItemId) &&
+      validItemIds.has(r.foundItemId)
+  );
+
+  return {
+    items,
+    matches,
+    notifications,
+    contactRequests,
+    users: Array.isArray(raw?.users) ? raw.users : [],
+    currentUserId: typeof raw?.currentUserId === 'string' ? raw.currentUserId : '',
+  };
+}
 
 export async function loadAppState(): Promise<{
   state: PersistedAppState;
-  storageSource: 'server-json' | 'localStorage' | 'seed';
+  storageSource: 'server-json' | 'localStorage' | 'empty';
 }> {
-  // Try server persistence first
+  try {
+    for (const oldKey of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(oldKey);
+    }
+  } catch {
+    // ignore storage access issues
+  }
+
+  // Always load authoritative data from server first
   try {
     const json = await safeFetchJson<{
       exists: boolean;
-      users?: PersistedAppState['users'];
       data?: Partial<PersistedAppState>;
     }>('/api/state');
 
-    if (json.exists && json.data && Array.isArray(json.data.items)) {
-      const merged: PersistedAppState = {
-        items: json.data.items,
-        matches: json.data.matches || INITIAL_STATE.matches,
-        notifications: json.data.notifications || INITIAL_STATE.notifications,
-        contactRequests: json.data.contactRequests || INITIAL_STATE.contactRequests,
-        users: json.data.users || json.users || INITIAL_STATE.users,
-        currentUserId: INITIAL_STATE.currentUserId,
-      };
-      return { state: merged, storageSource: 'server-json' };
-    }
-    if (json.users && Array.isArray(json.users)) {
+    if (json.data) {
       return {
-        state: { ...INITIAL_STATE, users: json.users },
-        storageSource: 'seed',
+        state: sanitizePersistedState(json.data),
+        storageSource: json.exists ? 'server-json' : 'empty',
       };
     }
   } catch {
-    // Fallback to localStorage
+    // Fallback to localStorage only if server unreachable
   }
 
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as PersistedAppState;
-      if (parsed && Array.isArray(parsed.items)) {
-        return {
-          state: { ...parsed, users: INITIAL_STATE.users },
-          storageSource: 'localStorage',
-        };
-      }
+      const parsed = JSON.parse(raw) as Partial<PersistedAppState>;
+      return {
+        state: sanitizePersistedState(parsed),
+        storageSource: 'localStorage',
+      };
     }
   } catch {
-    // Fallback to initial seed
+    // ignore
   }
 
-  return { state: INITIAL_STATE, storageSource: 'seed' };
+  return { state: INITIAL_STATE, storageSource: 'empty' };
 }
 
-export async function saveAppState(state: PersistedAppState): Promise<void> {
+export async function saveAppState(
+  state: PersistedAppState,
+  sessionToken?: string | null
+): Promise<void> {
+  const sanitized = sanitizePersistedState(state);
   const domainPayload = {
-    items: state.items,
-    matches: state.matches,
-    notifications: state.notifications,
-    contactRequests: state.contactRequests,
+    items: sanitized.items,
+    matches: sanitized.matches,
+    notifications: sanitized.notifications,
+    contactRequests: sanitized.contactRequests,
   };
 
   try {
@@ -69,23 +148,18 @@ export async function saveAppState(state: PersistedAppState): Promise<void> {
     // ignore storage quota errors
   }
 
+  if (!sessionToken) return;
+
   try {
     await safeFetchJson<{ ok: boolean }>('/api/state', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionToken}`,
+      },
       body: JSON.stringify(domainPayload),
     });
   } catch {
     // non-fatal if offline; localStorage still saved
   }
-}
-
-export function resetAppState(): PersistedAppState {
-  try {
-    localStorage.removeItem(LOCAL_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-  void saveAppState(INITIAL_STATE);
-  return INITIAL_STATE;
 }

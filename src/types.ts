@@ -58,6 +58,7 @@ export interface UserAccount {
   pendingEmail?: string;
   role: UserRole;
   stewardPoints: number;
+  registeredAt?: string;
 }
 
 export interface CampusItem {
@@ -81,7 +82,6 @@ export interface CampusItem {
   handoverPref?: 'security_desk' | 'library_counter' | 'direct_supervised';
   matchId?: string;
   matchScore?: number;
-  isDemoSample?: boolean;
   views?: number;
 }
 
@@ -109,7 +109,7 @@ export interface PotentialMatchPair {
   headline: string;
   subtitleLocation: string;
   modelVersion: string;
-  aiMode: 'gemini-ai' | 'demo-metadata';
+  aiMode: 'gemini-ai';
   diagnostics: MatchDiagnostic[];
   status: MatchStatus;
   createdAt: string;

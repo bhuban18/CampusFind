@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { AuthModal, InfoModal, ZoomModal } from './components/Modals';
@@ -10,19 +10,18 @@ import { HomePage } from './pages/HomePage';
 import { ItemDetailsPage } from './pages/ItemDetailsPage';
 import { MatchReviewPage } from './pages/MatchReviewPage';
 import { ReportItemPage } from './pages/ReportItemPage';
+import { SubmitReportResult } from './services/aiMatching';
 import {
   changeInstitutionalEmail,
   fetchAuthStatus,
   verifyInstitutionalEmail,
 } from './services/auth';
-import { loadAppState, resetAppState, saveAppState } from './services/storage';
+import { loadAppState, saveAppState } from './services/storage';
 import {
   CampusItem,
   ContactRequest,
-  MatchNotification,
   PageRoute,
   PersistedAppState,
-  PotentialMatchPair,
   UserAccount,
 } from './types';
 
@@ -51,14 +50,21 @@ export default function App() {
 
   const [route, setRoute] = useState<PageRoute>('home');
   const [scrollToHowItWorks, setScrollToHowItWorks] = useState(false);
-  const [activeMatchId, setActiveMatchId] = useState<string>('TU-8841');
-  const [activeItemId, setActiveItemId] = useState<string>(INITIAL_STATE.items[0]?.id || '');
+  const [activeMatchId, setActiveMatchId] = useState<string>('');
+  const [activeItemId, setActiveItemId] = useState<string>('');
+  const skipNextStateSyncRef = useRef(false);
   const [dirSearch, setDirSearch] = useState('');
   const [dirCategory, setDirCategory] = useState('all');
 
   const [zoomImage, setZoomImage] = useState<{ url: string; caption: string } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<'login' | 'register'>('login');
   const [infoTopic, setInfoTopic] = useState<string | null>(null);
+
+  const openAuthModal = useCallback((initialTab: 'login' | 'register' = 'login') => {
+    setAuthModalTab(initialTab);
+    setAuthModalOpen(true);
+  }, []);
   const [toast, setToast] = useState<{
     message: string;
     tone: 'success' | 'info' | 'error';
@@ -80,7 +86,6 @@ export default function App() {
         setPendingReverifyLink(null);
         setAppState((prev) => ({
           ...prev,
-          users: res.users,
           currentUserId: res.user.id,
         }));
         showToast(res.message, 'success');
@@ -104,10 +109,7 @@ export default function App() {
       ]);
       if (!active) return;
 
-      setAppState((prev) => ({
-        ...state,
-        users: authStatus?.users || state.users || prev.users,
-      }));
+      setAppState(state);
       if (authStatus) {
         setAdminSetupRequired(authStatus.adminSetupRequired);
       }
@@ -130,8 +132,12 @@ export default function App() {
 
   useEffect(() => {
     if (!hydrated) return;
-    void saveAppState(appState);
-  }, [appState, hydrated]);
+    if (skipNextStateSyncRef.current) {
+      skipNextStateSyncRef.current = false;
+      return;
+    }
+    void saveAppState(appState, sessionToken);
+  }, [appState, hydrated, sessionToken]);
 
   useEffect(() => {
     if (!toast) return;
@@ -188,80 +194,33 @@ export default function App() {
   );
 
   const handleReportCreated = useCallback(
-    (
-      newItem: CampusItem,
-      discoveredPairs: PotentialMatchPair[],
-      aiMode: 'gemini-ai' | 'demo-metadata',
-      aiNotice?: string
-    ) => {
-      setAppState((prev) => {
-        const matchedCandidateIds = new Set(
-          discoveredPairs.map((p) =>
-            newItem.type === 'lost' ? p.foundItemId : p.lostItemId
-          )
-        );
+    (result: SubmitReportResult) => {
+      skipNextStateSyncRef.current = true;
+      setAppState((prev) => ({
+        ...result.state,
+        users: prev.users,
+        currentUserId: prev.currentUserId,
+      }));
 
-        const updatedExistingItems = prev.items.map((item) => {
-          if (!matchedCandidateIds.has(item.id)) return item;
-          const matchingPair = discoveredPairs.find((p) =>
-            newItem.type === 'lost' ? p.foundItemId === item.id : p.lostItemId === item.id
-          );
-          return {
-            ...item,
-            status: 'Potential Match' as const,
-            matchId: matchingPair?.id || item.matchId,
-            matchScore: matchingPair?.overallScore || item.matchScore,
-          };
-        });
-
-        const newNotifications: MatchNotification[] = discoveredPairs.map((pair, idx) => {
-          const lostTitle =
-            newItem.type === 'lost'
-              ? newItem.title
-              : prev.items.find((i) => i.id === pair.lostItemId)?.title || 'Lost Item';
-          const foundTitle =
-            newItem.type === 'found'
-              ? newItem.title
-              : prev.items.find((i) => i.id === pair.foundItemId)?.title || 'Found Item';
-          return {
-            id: `notif-${Date.now()}-${idx}`,
-            recipientUserId: pair.finderUserId,
-            matchId: pair.id,
-            lostItemId: pair.lostItemId,
-            foundItemId: pair.foundItemId,
-            title: 'Possible match found!',
-            message: `A lost item ("${lostTitle}") may match your found report ("${foundTitle}") at ${pair.overallScore}% similarity. Please review the comparison to decide whether to contact the owner.`,
-            createdAt: 'Just now',
-            read: false,
-          };
-        });
-
-        return {
-          ...prev,
-          items: [newItem, ...updatedExistingItems],
-          matches: [...discoveredPairs, ...prev.matches],
-          notifications: [...newNotifications, ...prev.notifications],
-        };
-      });
-
-      if (discoveredPairs.length > 0) {
-        setActiveMatchId(discoveredPairs[0].id);
+      if (result.matches.length > 0) {
+        setActiveMatchId(result.matches[0].id);
         showToast(
-          `Report saved! ${discoveredPairs.length} potential match(es) identified via ${
-            aiMode === 'gemini-ai' ? 'Gemini AI' : 'Demo Metadata Matching'
-          }. Notification sent to the finder for review.`,
+          `Potential Match Detected! ${result.matches.length} potential match(es) identified by Gemini AI (${result.matches[0].overallScore}% similarity). Notification sent to the finder for review.`,
           'success'
+        );
+      } else if (result.matchingStatus === 'error') {
+        showToast(
+          `Report saved, but AI matching failed: ${result.matchingError || 'AI matching unavailable.'}`,
+          'error'
         );
       } else {
         showToast(
-          aiNotice
-            ? `Report saved (${aiNotice}). No potential matches found yet.`
-            : 'Report saved to the CampusFind directory.',
+          'Report saved to CampusFind. No opposite-category matches detected yet.',
           'success'
         );
       }
 
-      handleNavigate('item-details', { itemId: newItem.id });
+      handleNavigate('item-details', { itemId: result.item.id });
     },
     [handleNavigate, showToast]
   );
@@ -509,16 +468,6 @@ export default function App() {
     [sessionToken, showToast]
   );
 
-  const handleResetDemoData = useCallback(() => {
-    const fresh = resetAppState();
-    setAppState((prev) => ({
-      ...fresh,
-      users: prev.users,
-    }));
-    setActiveMatchId('TU-8841');
-    showToast('Prototype demo data reset to initial seed state.', 'info');
-  }, [showToast]);
-
   const activeItem = useMemo(
     () => appState.items.find((i) => i.id === activeItemId) || null,
     [appState.items, activeItemId]
@@ -526,7 +475,7 @@ export default function App() {
 
   const renderToast = () =>
     toast && (
-      <div className="fixed bottom-5 right-5 z-[60] max-w-sm">
+      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-[60]">
         <div
           className={`rounded-2xl px-4 py-3 shadow-xl flex items-center gap-3 font-body-sm font-medium ${
             toast.tone === 'error'
@@ -543,11 +492,12 @@ export default function App() {
               ? 'check_circle'
               : 'info'}
           </span>
-          <span className="flex-1">{toast.message}</span>
+          <span className="flex-1 min-w-0 break-words">{toast.message}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
-            className="opacity-80 hover:opacity-100 cursor-pointer"
+            aria-label="Dismiss notification"
+            className="opacity-80 hover:opacity-100 cursor-pointer min-w-[32px] min-h-[32px] flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined text-[16px]">close</span>
           </button>
@@ -585,8 +535,8 @@ export default function App() {
         )}
         <button
           type="button"
-          onClick={() => setAuthModalOpen(true)}
-          className="px-5 py-2.5 rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
+          onClick={() => openAuthModal('login')}
+          className="px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
         >
           Sign In / Register (@tezu.ac.in)
         </button>
@@ -599,21 +549,24 @@ export default function App() {
       <ZoomModal image={zoomImage} onClose={() => setZoomImage(null)} />
       <AuthModal
         open={authModalOpen}
+        initialTab={authModalTab}
         currentUser={currentUser}
         adminSetupRequired={adminSetupRequired}
         onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(token, user, allUsers, message) => {
+        onAuthenticated={(token, user, message) => {
           setSessionToken(token);
           setAuthenticatedUser(user);
           setPendingReverifyLink(null);
           if (user.role === 'admin') {
             setAdminSetupRequired(false);
           }
-          setAppState((prev) => ({
-            ...prev,
-            users: allUsers,
-            currentUserId: user.id,
-          }));
+          void loadAppState().then(({ state }) => {
+            skipNextStateSyncRef.current = true;
+            setAppState({
+              ...state,
+              currentUserId: user.id,
+            });
+          });
           if (message) showToast(message, 'success');
         }}
         onSignOut={() => {
@@ -631,15 +584,15 @@ export default function App() {
   if (route === 'dashboard') {
     if (!currentUser) {
       return (
-        <div className="min-h-screen flex flex-col bg-surface">
+        <div className="min-h-screen flex flex-col bg-surface overflow-x-clip">
           <Header
             currentRoute={route}
             onNavigate={handleNavigate}
             currentUser={currentUser}
             unreadNotifications={0}
-            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenAuth={openAuthModal}
           />
-          <main className="w-full pt-[106px] flex-grow bg-surface">
+          <main className="w-full pt-[92px] sm:pt-[106px] flex-grow bg-surface">
             {renderVerifiedAccessGate('Verified @tezu.ac.in Account Required')}
           </main>
           <Footer onNavigate={handleNavigate} onOpenInfoModal={setInfoTopic} />
@@ -663,8 +616,7 @@ export default function App() {
           onDeleteItem={handleDeleteItem}
           onChangeEmail={handleChangeEmail}
           onVerifyEmailToken={handleVerifyEmailToken}
-          onResetDemoData={handleResetDemoData}
-          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenAuth={() => openAuthModal('login')}
           onOpenInfoModal={setInfoTopic}
         />
         {sharedModals}
@@ -673,16 +625,16 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface">
+    <div className="min-h-screen flex flex-col bg-surface overflow-x-clip">
       <Header
         currentRoute={route}
         onNavigate={handleNavigate}
         currentUser={currentUser}
         unreadNotifications={unreadNotifications}
-        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenAuth={openAuthModal}
       />
 
-      <main className="w-full pt-[106px] flex-grow bg-surface">
+      <main className="w-full pt-[92px] sm:pt-[106px] flex-grow bg-surface">
         {route === 'home' && (
           <HomePage
             items={appState.items}
@@ -714,10 +666,11 @@ export default function App() {
         )}
 
         {route === 'report-lost' &&
-          (currentUser ? (
+          (currentUser && sessionToken ? (
             <ReportItemPage
               mode="lost"
               currentUser={currentUser}
+              sessionToken={sessionToken}
               allItems={appState.items}
               onNavigate={handleNavigate}
               onReportCreated={handleReportCreated}
@@ -728,10 +681,11 @@ export default function App() {
           ))}
 
         {route === 'report-found' &&
-          (currentUser ? (
+          (currentUser && sessionToken ? (
             <ReportItemPage
               mode="found"
               currentUser={currentUser}
+              sessionToken={sessionToken}
               allItems={appState.items}
               onNavigate={handleNavigate}
               onReportCreated={handleReportCreated}
@@ -763,6 +717,7 @@ export default function App() {
             contactRequests={appState.contactRequests}
             activeMatchId={activeMatchId}
             currentUser={currentUser || GUEST_USER}
+            sessionToken={sessionToken}
             onSelectMatchId={setActiveMatchId}
             onNavigate={handleNavigate}
             onAcceptMatch={handleAcceptMatch}
@@ -784,12 +739,14 @@ export default function App() {
         {route === 'admin' && (
           <AdminDashboardPage
             currentUser={currentUser || GUEST_USER}
+            sessionToken={sessionToken}
             items={appState.items}
             matches={appState.matches}
             onNavigate={handleNavigate}
             onMarkItemResolved={handleMarkItemResolved}
             onDeleteItem={handleDeleteItem}
             onOpenAuth={() => setAuthModalOpen(true)}
+            onShowToast={showToast}
           />
         )}
       </main>
