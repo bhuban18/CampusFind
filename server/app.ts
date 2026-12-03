@@ -12,11 +12,29 @@ import {
   validateTezuEmail,
 } from '../src/utils/emailValidation.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+function resolveRootDir(): string {
+  try {
+    if (typeof import.meta !== 'undefined' && import.meta.url) {
+      return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    }
+  } catch {
+    // Fallback below when bundled as CommonJS (e.g., Netlify Functions)
+  }
+  if (typeof __dirname !== 'undefined') {
+    return path.resolve(__dirname, '..');
+  }
+  return process.cwd();
+}
+
+const ROOT_DIR = resolveRootDir();
+const IS_SERVERLESS = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT
+);
 
 function resolveWritableDataPath(filename: string): string {
+  if (IS_SERVERLESS) {
+    return path.resolve(os.tmpdir(), filename);
+  }
   const localPath = path.resolve(ROOT_DIR, filename);
   try {
     fs.accessSync(ROOT_DIR, fs.constants.W_OK);
@@ -28,11 +46,26 @@ function resolveWritableDataPath(filename: string): string {
 
 const DB_FILE_PATH = resolveWritableDataPath('.campusfind-db.json');
 const AUTH_FILE_PATH = resolveWritableDataPath('.campusfind-auth.json');
+const SECRET_FILE_PATH = resolveWritableDataPath('.campusfind-secret');
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+function resolveSessionSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  try {
+    if (fs.existsSync(SECRET_FILE_PATH)) {
+      const existing = fs.readFileSync(SECRET_FILE_PATH, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE_PATH, generated, { encoding: 'utf-8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 
 // ============================================================================
 // Server-Side Institutional Auth Store & Crypto Helpers
