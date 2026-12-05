@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Express, Response } from 'express';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   CampusItem,
@@ -8,12 +8,15 @@ import type {
   ItemCategory,
   ItemHandoverRecord,
   ItemStatus,
+  MatchConfidenceBand,
   MatchDiagnostic,
   MatchNotification,
   MatchStatus,
+  MatchVisualComparison,
   PersistedAppState,
   PotentialMatchPair,
   UserAccount,
+  VisualAnalysisProfile,
 } from '../src/types.ts';
 import {
   type AuthenticatedRequest,
@@ -23,6 +26,15 @@ import {
   requireAdminAuth,
   requireVerifiedTezuAuth,
 } from './authRoutes.ts';
+import {
+  classifyConfidenceBand,
+  type EvaluatedPairResult,
+  evaluateItemPairWithGemini,
+  extractVisualAnalysisWithGemini,
+  MAX_ACTIVE_CANDIDATES_FETCH,
+  MAX_GEMINI_CANDIDATES_TO_EVALUATE,
+  selectTopCandidatesForGemini,
+} from './aiMatchingEngine.ts';
 import {
   deleteItemImageFromStorage,
   type GeminiImagePart,
@@ -34,8 +46,6 @@ import {
   resolveImagePartForGemini,
   uploadItemImageToStorage,
 } from './supabase.ts';
-
-const POTENTIAL_MATCH_THRESHOLD = 55;
 
 export interface DbItemRow {
   id: string;
@@ -58,6 +68,7 @@ export interface DbItemRow {
   status: ItemStatus;
   top_match_id: string | null;
   top_match_score: number | null;
+  visual_analysis?: VisualAnalysisProfile | null;
   views: number;
   created_at: string;
 }
@@ -71,12 +82,14 @@ export interface DbMatchRow {
   finder_user_id: string;
   owner_user_id: string;
   overall_score: number;
+  confidence_band?: MatchConfidenceBand | null;
   score_summary: string;
   explanation: string;
   headline: string;
   subtitle_location: string;
   model_version: string;
   diagnostics: MatchDiagnostic[];
+  visual_comparison?: MatchVisualComparison | null;
   status: MatchStatus;
   created_at: string;
 }
@@ -151,11 +164,13 @@ function mapDbItemToCampusItem(
     handoverPref: row.handover_pref,
     matchId: row.top_match_id || undefined,
     matchScore: row.top_match_score ?? undefined,
+    visualAnalysis: row.visual_analysis || undefined,
     views: row.views ?? 1,
   };
 }
 
 function mapDbMatchToPair(row: DbMatchRow): PotentialMatchPair {
+  const derivedBand = row.confidence_band || classifyConfidenceBand(row.overall_score).band;
   return {
     id: row.id,
     matchCode: row.match_code,
@@ -165,6 +180,7 @@ function mapDbMatchToPair(row: DbMatchRow): PotentialMatchPair {
     finderUserId: row.finder_user_id,
     ownerUserId: row.owner_user_id,
     overallScore: row.overall_score,
+    confidenceBand: derivedBand,
     scoreSummary: row.score_summary,
     explanation: row.explanation,
     headline: row.headline,
@@ -172,6 +188,7 @@ function mapDbMatchToPair(row: DbMatchRow): PotentialMatchPair {
     modelVersion: row.model_version,
     aiMode: 'gemini-ai',
     diagnostics: Array.isArray(row.diagnostics) ? row.diagnostics : [],
+    visualComparison: row.visual_comparison || undefined,
     status: row.status,
     createdAt: new Date(row.created_at).toLocaleString('en-IN', {
       dateStyle: 'medium',
@@ -248,150 +265,43 @@ export function getAiClient(): GoogleGenAI | null {
   });
 }
 
-function parseGeminiJson<T>(rawText: string | undefined, fallback: T): T {
-  const cleaned = (rawText ?? '')
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  if (!cleaned) return fallback;
-  return JSON.parse(cleaned) as T;
+function isMissingColumnSchemaError(errMsg?: string | null): boolean {
+  return Boolean(errMsg && /column .* does not exist|could not find the .* column|pgrst204/i.test(errMsg));
 }
 
-interface GeminiPairEvaluation {
-  candidateId: string;
-  isPotentialMatch: boolean;
-  overallScore: number;
-  explanation: string;
-  shapeScore: number;
-  shapeReasoning: string;
-  spatiotemporalScore: number;
-  spatiotemporalReasoning: string;
-  textureScore: number;
-  textureReasoning: string;
-}
-
-async function evaluateImagePairWithGemini(
+async function ensureVisualAnalysisStored(
+  adminClient: SupabaseClient,
   ai: GoogleGenAI,
-  newItem: CampusItem,
-  newImg: GeminiImagePart | null,
-  candidate: CampusItem,
-  candImg: GeminiImagePart | null,
-  exactShaMatch: boolean
-): Promise<GeminiPairEvaluation> {
-  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
-
-  if (newImg) {
-    parts.push({
-      text: `IMAGE A — NEWLY SUBMITTED ${newItem.type.toUpperCase()} ITEM (ID: ${newItem.id}):`,
-    });
-    parts.push({ inlineData: newImg.inlineData });
-  } else {
-    parts.push({
-      text: `IMAGE A — NEWLY SUBMITTED ${newItem.type.toUpperCase()} ITEM (ID: ${newItem.id}): No image attached.`,
-    });
+  table: 'lost_items' | 'found_items',
+  row: DbItemRow,
+  imgPart: GeminiImagePart | null
+): Promise<VisualAnalysisProfile | undefined> {
+  if (row.visual_analysis && row.visual_analysis.objectName) {
+    return row.visual_analysis;
   }
-
-  if (candImg) {
-    parts.push({
-      text: `IMAGE B — EXISTING CANDIDATE ${candidate.type.toUpperCase()} ITEM (ID: ${candidate.id}):`,
-    });
-    parts.push({ inlineData: candImg.inlineData });
-  } else {
-    parts.push({
-      text: `IMAGE B — EXISTING CANDIDATE ${candidate.type.toUpperCase()} ITEM (ID: ${candidate.id}): No image attached.`,
-    });
+  if (!imgPart) {
+    return undefined;
   }
-
-  parts.push({
-    text: `You are the CampusFind AI visual matching agent for Tezpur University.
-Your task is to determine whether the newly reported ${newItem.type.toUpperCase()} item (IMAGE A) and the existing candidate ${candidate.type.toUpperCase()} item (IMAGE B) could be the SAME physical item.
-
-CRITICAL VISUAL MATCHING RULES:
-1. Prioritize comparing the visual appearance of IMAGE A and IMAGE B directly: object type, silhouette/shape, brand/model cues, colors, surface finish, ports/buttons/hinges, stickers, scratches, straps, or distinctive details.
-2. Recognize when IMAGE A and IMAGE B are the EXACT SAME photograph (CRYPTOGRAPHIC_IMAGE_HASH_MATCH: ${
-      exactShaMatch ? 'YES' : 'NO'
-    }) -> this is a very strong visual match (set isPotentialMatch: true and overallScore between 92 and 99 unless descriptions unmistakably contradict it).
-3. Recognize when IMAGE A and IMAGE B show the SAME physical item photographed from different angles, lighting, or backgrounds -> set isPotentialMatch: true and overallScore between 65 and 92.
-4. Do NOT fail a visual match solely because categories, wording, or campus zones differ slightly.
-5. Reject mismatches: if IMAGE A and IMAGE B clearly show completely different object types, set isPotentialMatch: false and overallScore below 35.
-6. You ONLY suggest potential matches for the finder to review. Never state ownership is confirmed.
-
-NEW ${newItem.type.toUpperCase()} ITEM DETAILS:
-- ID: ${newItem.id}
-- Title: ${newItem.title}
-- Category: ${newItem.category}
-- Location: ${newItem.location} (${newItem.subLocation})
-- Date: ${newItem.dateLabel}
-- Description: ${newItem.description}
-
-CANDIDATE ${candidate.type.toUpperCase()} ITEM DETAILS:
-- ID: ${candidate.id}
-- Title: ${candidate.title}
-- Category: ${candidate.category}
-- Location: ${candidate.location} (${candidate.subLocation})
-- Date: ${candidate.dateLabel}
-- Description: ${candidate.description}`,
+  const extracted = await extractVisualAnalysisWithGemini(ai, imgPart, {
+    title: row.title,
+    category: row.category,
+    description: row.description,
   });
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: { parts },
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          isPotentialMatch: { type: Type.BOOLEAN },
-          overallScore: { type: Type.INTEGER },
-          explanation: { type: Type.STRING },
-          shapeScore: { type: Type.INTEGER },
-          shapeReasoning: { type: Type.STRING },
-          spatiotemporalScore: { type: Type.INTEGER },
-          spatiotemporalReasoning: { type: Type.STRING },
-          textureScore: { type: Type.INTEGER },
-          textureReasoning: { type: Type.STRING },
-        },
-        required: [
-          'isPotentialMatch',
-          'overallScore',
-          'explanation',
-          'shapeScore',
-          'shapeReasoning',
-          'spatiotemporalScore',
-          'spatiotemporalReasoning',
-          'textureScore',
-          'textureReasoning',
-        ],
-      },
-    },
-  });
-
-  const parsed = parseGeminiJson<Omit<GeminiPairEvaluation, 'candidateId'>>(response.text, {
-    isPotentialMatch: false,
-    overallScore: 0,
-    explanation: 'Unable to parse visual match result.',
-    shapeScore: 0,
-    shapeReasoning: 'No structured output.',
-    spatiotemporalScore: 0,
-    spatiotemporalReasoning: 'No structured output.',
-    textureScore: 0,
-    textureReasoning: 'No structured output.',
-  });
-
-  return {
-    candidateId: candidate.id,
-    isPotentialMatch: Boolean(parsed.isPotentialMatch),
-    overallScore: Math.min(100, Math.max(0, Number(parsed.overallScore) || 0)),
-    explanation: parsed.explanation || 'Visual comparison completed.',
-    shapeScore: Math.min(100, Math.max(0, Number(parsed.shapeScore) || 0)),
-    shapeReasoning: parsed.shapeReasoning || 'Evaluated visual shape and form factor.',
-    spatiotemporalScore: Math.min(100, Math.max(0, Number(parsed.spatiotemporalScore) || 0)),
-    spatiotemporalReasoning:
-      parsed.spatiotemporalReasoning || 'Evaluated campus location and timeline.',
-    textureScore: Math.min(100, Math.max(0, Number(parsed.textureScore) || 0)),
-    textureReasoning: parsed.textureReasoning || 'Evaluated color, markings, and surface traits.',
-  };
+  row.visual_analysis = extracted.profile;
+  const { error } = await adminClient
+    .from(table)
+    .update({ visual_analysis: extracted.profile })
+    .eq('id', row.id);
+  if (error) {
+    if (isMissingColumnSchemaError(error.message)) {
+      console.warn(
+        '[CampusFind][Schema] visual_analysis column missing; apply supabase/migrations/002_ai_matching_upgrade.sql'
+      );
+    } else {
+      console.warn(`[CampusFind][VisualProfile] Unable to persist visual_analysis on ${table}:`, error.message);
+    }
+  }
+  return extracted.profile;
 }
 
 async function runWithConcurrency<T, R>(
@@ -502,33 +412,11 @@ async function runPostgreSqlGeminiMatching(
   matchedPairs: PotentialMatchPair[];
   createdNotifications: MatchNotification[];
 }> {
-  const oppositeTable = targetItem.type === 'lost' ? 'found_items' : 'lost_items';
+  const targetTable: 'lost_items' | 'found_items' =
+    targetItem.type === 'lost' ? 'lost_items' : 'found_items';
+  const oppositeTable: 'lost_items' | 'found_items' =
+    targetItem.type === 'lost' ? 'found_items' : 'lost_items';
   const oppositeType: 'lost' | 'found' = targetItem.type === 'lost' ? 'found' : 'lost';
-
-  const { data: candRows, error: candErr } = await adminClient
-    .from(oppositeTable)
-    .select('*')
-    .neq('status', 'Returned')
-    .order('created_at', { ascending: false })
-    .limit(20);
-
-  if (candErr) {
-    return {
-      matchingStatus: 'error',
-      matchingError: `Database query failed during AI matching: ${candErr.message}`,
-      matchedPairs: [],
-      createdNotifications: [],
-    };
-  }
-
-  const candidates = (candRows || []) as DbItemRow[];
-  if (candidates.length === 0) {
-    return {
-      matchingStatus: 'no_candidates',
-      matchedPairs: [],
-      createdNotifications: [],
-    };
-  }
 
   const ai = getAiClient();
   if (!ai) {
@@ -548,40 +436,102 @@ async function runPostgreSqlGeminiMatching(
     rootDir
   );
 
-  const prioritized = [...candidates].sort((a, b) => {
-    const aExact = targetRow.image_sha256 && a.image_sha256 === targetRow.image_sha256 ? 1 : 0;
-    const bExact = targetRow.image_sha256 && b.image_sha256 === targetRow.image_sha256 ? 1 : 0;
-    if (aExact !== bExact) return bExact - aExact;
-    const aCat = a.category === targetRow.category ? 1 : 0;
-    const bCat = b.category === targetRow.category ? 1 : 0;
-    if (aCat !== bCat) return bCat - aCat;
-    return b.created_at.localeCompare(a.created_at);
-  });
+  // Step 1: Ensure newly submitted item has its own independent structured visual analysis stored
+  try {
+    const profile = await ensureVisualAnalysisStored(adminClient, ai, targetTable, targetRow, targetImg);
+    if (profile) {
+      targetItem.visualAnalysis = profile;
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Failed to extract visual features.';
+    console.warn(`[CampusFind][VisualExtract][WARN] item=${targetRow.id}:`, msg);
+  }
+
+  // Step 2: Retrieve active opposite-category reports (up to 100, pre-ranked by brand/model/visual overlap)
+  const { data: candRows, error: candErr } = await adminClient
+    .from(oppositeTable)
+    .select('*')
+    .neq('status', 'Returned')
+    .order('created_at', { ascending: false })
+    .limit(MAX_ACTIVE_CANDIDATES_FETCH);
+
+  if (candErr) {
+    return {
+      matchingStatus: 'error',
+      matchingError: `Database query failed during AI matching: ${candErr.message}`,
+      matchedPairs: [],
+      createdNotifications: [],
+    };
+  }
+
+  const candidates = (candRows || []) as DbItemRow[];
+  if (candidates.length === 0) {
+    return {
+      matchingStatus: 'no_candidates',
+      matchedPairs: [],
+      createdNotifications: [],
+    };
+  }
+
+  const prioritized = selectTopCandidatesForGemini(
+    {
+      id: targetRow.id,
+      category: targetRow.category,
+      title: targetRow.title,
+      description: targetRow.description,
+      campusZone: targetRow.campus_zone,
+      imageSha256: targetRow.image_sha256,
+      visualAnalysis: targetRow.visual_analysis,
+      createdAt: targetRow.created_at,
+    },
+    candidates.map((c) => ({
+      ...c,
+      campusZone: c.campus_zone,
+      imageSha256: c.image_sha256,
+      visualAnalysis: c.visual_analysis,
+      createdAt: c.created_at,
+    })),
+    MAX_GEMINI_CANDIDATES_TO_EVALUATE
+  );
 
   let errorCount = 0;
   let lastErrorMsg = '';
-  const evalResults: GeminiPairEvaluation[] = [];
+  const evalResults: EvaluatedPairResult[] = [];
 
   await runWithConcurrency(prioritized, 3, async (candRow) => {
     try {
-      const candItem = mapDbItemToCampusItem(candRow, oppositeType);
       const candImg = await resolveImagePartForGemini(
         adminClient,
         candRow.image_storage_path,
         candRow.image_url,
         rootDir
       );
+
+      // Lazily backfill candidate visual_analysis if missing so brand/model/marks are always structured
+      try {
+        await ensureVisualAnalysisStored(adminClient, ai, oppositeTable, candRow, candImg);
+      } catch {
+        // Non-fatal; direct image comparison still runs with candImg
+      }
+
+      const candItem = mapDbItemToCampusItem(candRow, oppositeType);
       const exactSha = Boolean(
         (targetRow.image_sha256 && candRow.image_sha256 === targetRow.image_sha256) ||
           (targetImg && candImg && targetImg.sha256 === candImg.sha256)
       );
 
-      const result = await evaluateImagePairWithGemini(
+      const lostItemArg = targetItem.type === 'lost' ? targetItem : candItem;
+      const foundItemArg = targetItem.type === 'found' ? targetItem : candItem;
+      const lostImgArg = targetItem.type === 'lost' ? targetImg : candImg;
+      const foundImgArg = targetItem.type === 'found' ? targetImg : candImg;
+
+      const result = await evaluateItemPairWithGemini(
         ai,
-        targetItem,
-        targetImg,
-        candItem,
-        candImg,
+        lostItemArg,
+        lostImgArg,
+        foundItemArg,
+        foundImgArg,
+        candRow.id,
         exactSha
       );
       evalResults.push(result);
@@ -602,7 +552,7 @@ async function runPostgreSqlGeminiMatching(
   }
 
   const qualified = evalResults
-    .filter((r) => r.isPotentialMatch && r.overallScore >= POTENTIAL_MATCH_THRESHOLD)
+    .filter((r) => r.qualified)
     .sort((a, b) => b.overallScore - a.overallScore);
 
   if (qualified.length === 0) {
@@ -636,61 +586,55 @@ async function runPostgreSqlGeminiMatching(
       continue;
     }
 
-    const diagnostics: MatchDiagnostic[] = [
-      {
-        id: 'shape',
-        title: 'Visual Shape & Feature Alignment',
-        icon: 'crop_free',
-        score: res.shapeScore,
-        scoreLabel: `${res.shapeScore}% Confidence`,
-        reasoning: res.shapeReasoning,
-      },
-      {
-        id: 'spatiotemporal',
-        title: 'Spatiotemporal Correlation (Location & Date)',
-        icon: 'schedule',
-        score: res.spatiotemporalScore,
-        scoreLabel: `${res.spatiotemporalScore}% Correlation`,
-        reasoning: res.spatiotemporalReasoning,
-      },
-      {
-        id: 'color',
-        title: 'Color, Markings & Surface Analysis',
-        icon: 'palette',
-        score: res.textureScore,
-        scoreLabel: `${res.textureScore}% Alignment`,
-        reasoning: res.textureReasoning,
-      },
-    ];
-
     const matchCode =
       existingPair?.match_code || `TU-${crypto.randomInt(1000, 9999)}-${Date.now().toString().slice(-3)}`;
     const sessionId =
       existingPair?.session_id || `TU-NET-${new Date().getFullYear()}-${crypto.randomInt(1000, 9999)}`;
 
-    const { data: savedMatch, error: upsertMatchErr } = await adminClient
+    const headlinePrefix =
+      res.confidenceBand === 'strong'
+        ? 'Strong Potential Match'
+        : res.confidenceBand === 'possible'
+        ? 'Possible Match'
+        : 'Low-Priority Candidate';
+
+    const matchPayload: Record<string, unknown> = {
+      match_code: matchCode,
+      session_id: sessionId,
+      lost_item_id: lostRow.id,
+      found_item_id: foundRow.id,
+      finder_user_id: foundRow.reporter_id,
+      owner_user_id: lostRow.reporter_id,
+      overall_score: res.overallScore,
+      confidence_band: res.confidenceBand,
+      score_summary: res.scoreSummary,
+      explanation: res.explanation,
+      headline: `${headlinePrefix}: ${lostRow.title}`,
+      subtitle_location: `Lost at ${lostRow.campus_zone} • Found at ${foundRow.campus_zone}`,
+      model_version: 'Gemini 4 Hydrogen VisionNet',
+      diagnostics: res.diagnostics,
+      visual_comparison: res.visualComparison,
+      status: existingPair?.status || 'pending',
+    };
+
+    let { data: savedMatch, error: upsertMatchErr } = await adminClient
       .from('ai_potential_matches')
-      .upsert(
-        {
-          match_code: matchCode,
-          session_id: sessionId,
-          lost_item_id: lostRow.id,
-          found_item_id: foundRow.id,
-          finder_user_id: foundRow.reporter_id,
-          owner_user_id: lostRow.reporter_id,
-          overall_score: res.overallScore,
-          score_summary: 'Gemini Vision & Context Similarity',
-          explanation: res.explanation,
-          headline: `Potential Match Detected: ${lostRow.title}`,
-          subtitle_location: `Lost at ${lostRow.campus_zone} • Found at ${foundRow.campus_zone}`,
-          model_version: 'Gemini 4 Hydrogen VisionNet',
-          diagnostics,
-          status: existingPair?.status || 'pending',
-        },
-        { onConflict: 'lost_item_id,found_item_id' }
-      )
+      .upsert(matchPayload, { onConflict: 'lost_item_id,found_item_id' })
       .select('*')
       .single();
+
+    if (upsertMatchErr && isMissingColumnSchemaError(upsertMatchErr.message)) {
+      const legacyPayload = { ...matchPayload };
+      delete legacyPayload.confidence_band;
+      delete legacyPayload.visual_comparison;
+      const retry = await adminClient
+        .from('ai_potential_matches')
+        .upsert(legacyPayload, { onConflict: 'lost_item_id,found_item_id' })
+        .select('*')
+        .single();
+      savedMatch = retry.data;
+      upsertMatchErr = retry.error;
+    }
 
     if (upsertMatchErr || !savedMatch) {
       console.error('[CampusFind][Match][DB_ERR]', upsertMatchErr?.message);
@@ -698,7 +642,16 @@ async function runPostgreSqlGeminiMatching(
     }
 
     const typedMatch = savedMatch as DbMatchRow;
+    if (!typedMatch.confidence_band) typedMatch.confidence_band = res.confidenceBand;
+    if (!typedMatch.visual_comparison) typedMatch.visual_comparison = res.visualComparison;
     matchedPairs.push(mapDbMatchToPair(typedMatch));
+
+    const notifTitle =
+      res.confidenceBand === 'strong'
+        ? 'Strong Potential Match Detected!'
+        : res.confidenceBand === 'possible'
+        ? 'Possible Match Detected!'
+        : 'Low-Priority Match Candidate (Verify Physical Marks)';
 
     // Notify finder once per match_id (UNIQUE(recipient_user_id, match_id) prevents duplicates)
     const { data: notifRow } = await adminClient
@@ -709,8 +662,8 @@ async function runPostgreSqlGeminiMatching(
           match_id: typedMatch.id,
           lost_item_id: lostRow.id,
           found_item_id: foundRow.id,
-          title: 'Potential Match Detected!',
-          message: `Lost Item: "${lostRow.title}" ↔ Found Item: "${foundRow.title}". AI Explanation: ${res.explanation} (${res.overallScore}% confidence). Status: Awaiting Finder Review.`,
+          title: notifTitle,
+          message: `Lost Item: "${lostRow.title}" ↔ Found Item: "${foundRow.title}". Band: ${res.confidenceBandLabel} (${res.overallScore}% candidate-ranking score, not an ownership probability). ${res.explanation} Status: Awaiting Finder Review.`,
           read: false,
         },
         { onConflict: 'recipient_user_id,match_id', ignoreDuplicates: true }
@@ -729,10 +682,14 @@ async function runPostgreSqlGeminiMatching(
     ] as const) {
       if (row.status === 'Returned' || row.status === 'Contacted') continue;
       if (!row.top_match_score || typedMatch.overall_score >= row.top_match_score) {
+        const nextReportStatus: ItemStatus =
+          res.confidenceBand === 'strong' || res.confidenceBand === 'possible'
+            ? 'Potential Match'
+            : row.status;
         await adminClient
           .from(table)
           .update({
-            status: 'Potential Match',
+            status: nextReportStatus,
             top_match_id: typedMatch.id,
             top_match_score: typedMatch.overall_score,
           })
@@ -1397,7 +1354,7 @@ export function registerCampusRoutes(app: Express, rootDir: string): void {
     }
   );
 
-  // Gemini AI Photo Auto-Fill Analysis
+  // Gemini AI Photo Auto-Fill & Deep Structured Visual Analysis
   app.post('/api/analyze-item', requireVerifiedTezuAuth, async (req, res) => {
     try {
       const { imageBase64, mimeType, fileName } = req.body as {
@@ -1419,36 +1376,26 @@ export function registerCampusRoutes(app: Express, rootDir: string): void {
       }
 
       const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            { inlineData: { mimeType, data: cleanBase64 } },
-            {
-              text: `You are an AI vision assistant for CampusFind at Tezpur University. Analyze this photograph of a lost or found campus item (filename: ${
-                fileName || 'upload.jpg'
-              }) and extract concise structured metadata for an official lost-and-found report.`,
-            },
-          ],
+      const imgBuf = Buffer.from(cleanBase64, 'base64');
+      const extracted = await extractVisualAnalysisWithGemini(
+        ai,
+        {
+          inlineData: { mimeType, data: cleanBase64 },
+          byteLength: imgBuf.length,
+          sha256: crypto.createHash('sha256').update(imgBuf).digest('hex'),
         },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestedTitle: { type: Type.STRING },
-              category: { type: Type.STRING },
-              categoryLabel: { type: Type.STRING },
-              description: { type: Type.STRING },
-              clarityLabel: { type: Type.STRING },
-            },
-            required: ['suggestedTitle', 'category', 'categoryLabel', 'description', 'clarityLabel'],
-          },
-        },
-      });
+        { fileName }
+      );
 
-      const parsed = parseGeminiJson<Record<string, string>>(response.text, {});
-      return res.json({ ...parsed, mode: 'gemini-ai' });
+      return res.json({
+        suggestedTitle: extracted.suggestedTitle,
+        category: extracted.category,
+        categoryLabel: extracted.categoryLabel,
+        description: extracted.description,
+        clarityLabel: extracted.clarityLabel,
+        visualAnalysis: extracted.profile,
+        mode: 'gemini-ai',
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to analyze item photograph.';
       return res.status(500).json({ error: message });
@@ -1490,30 +1437,69 @@ export function registerCampusRoutes(app: Express, rootDir: string): void {
         resolveImagePartForGemini(adminClient, typedLost.image_storage_path, typedLost.image_url, rootDir),
         resolveImagePartForGemini(adminClient, typedFound.image_storage_path, typedFound.image_url, rootDir),
       ]);
+
+      await Promise.all([
+        ensureVisualAnalysisStored(adminClient, ai, 'lost_items', typedLost, lostImg).catch(() => undefined),
+        ensureVisualAnalysisStored(adminClient, ai, 'found_items', typedFound, foundImg).catch(() => undefined),
+      ]);
+
       const exactSha = Boolean(
         (typedLost.image_sha256 && typedFound.image_sha256 === typedLost.image_sha256) ||
           (lostImg && foundImg && lostImg.sha256 === foundImg.sha256)
       );
 
-      const evalRes = await evaluateImagePairWithGemini(
+      const evalRes = await evaluateItemPairWithGemini(
         ai,
         mapDbItemToCampusItem(typedLost, 'lost'),
         lostImg,
         mapDbItemToCampusItem(typedFound, 'found'),
         foundImg,
+        typedFound.id,
         exactSha
       );
 
+      // Persist updated non-rejected match diagnostics & confidence band cleanly
+      const { data: existingPair } = await adminClient
+        .from('ai_potential_matches')
+        .select('id, status')
+        .eq('lost_item_id', typedLost.id)
+        .eq('found_item_id', typedFound.id)
+        .maybeSingle();
+
+      if (existingPair && existingPair.status !== 'rejected') {
+        const updatePayload: Record<string, unknown> = {
+          overall_score: evalRes.overallScore,
+          confidence_band: evalRes.confidenceBand,
+          score_summary: evalRes.scoreSummary,
+          explanation: evalRes.explanation,
+          diagnostics: evalRes.diagnostics,
+          visual_comparison: evalRes.visualComparison,
+        };
+        const { error: updErr } = await adminClient
+          .from('ai_potential_matches')
+          .update(updatePayload)
+          .eq('id', existingPair.id);
+        if (updErr && isMissingColumnSchemaError(updErr.message)) {
+          delete updatePayload.confidence_band;
+          delete updatePayload.visual_comparison;
+          await adminClient.from('ai_potential_matches').update(updatePayload).eq('id', existingPair.id);
+        }
+      }
+
       return res.json({
         overallScore: evalRes.overallScore,
-        badgeText: evalRes.isPotentialMatch ? 'Gemini Vision Potential Match' : 'Low Visual Alignment',
+        confidenceBand: evalRes.confidenceBand,
+        confidenceBandLabel: evalRes.confidenceBandLabel,
+        badgeText: evalRes.scoreSummary,
         explanation: evalRes.explanation,
-        shapeScore: evalRes.shapeScore,
-        shapeReasoning: evalRes.shapeReasoning,
-        spatiotemporalScore: evalRes.spatiotemporalScore,
-        spatiotemporalReasoning: evalRes.spatiotemporalReasoning,
-        textureScore: evalRes.textureScore,
-        textureReasoning: evalRes.textureReasoning,
+        diagnostics: evalRes.diagnostics,
+        visualComparison: evalRes.visualComparison,
+        shapeScore: evalRes.visualComparison.brandModelAndTypeScore,
+        shapeReasoning: evalRes.diagnostics[0]?.reasoning || '',
+        spatiotemporalScore: evalRes.visualComparison.spatiotemporalScore,
+        spatiotemporalReasoning: evalRes.diagnostics[2]?.reasoning || '',
+        textureScore: evalRes.visualComparison.physicalMarksScore,
+        textureReasoning: evalRes.diagnostics[1]?.reasoning || '',
         mode: 'gemini-ai',
       });
     } catch (err: unknown) {

@@ -46,7 +46,7 @@ CampusFind now persists all authentication, student profiles, lost/found reports
 
 1. **Create Supabase Project** and copy `Project URL`, `anon public key`, and `service_role secret key`.
 2. **Apply Database Schema & Storage Bucket**:
-   - Open Supabase Dashboard -> **SQL Editor**, paste `/supabase/migrations/001_campusfind_schema.sql`, and execute it.
+   - Open Supabase Dashboard -> **SQL Editor**, execute `/supabase/migrations/001_campusfind_schema.sql`, and if upgrading an existing database also execute `/supabase/migrations/002_ai_matching_upgrade.sql` (adds `visual_analysis`, `confidence_band`, and `visual_comparison`).
    - Verify all 12 tables have RLS enabled (`Table Editor` / `Authentication -> Policies`) and that the `campusfind-item-images` bucket exists under **Storage**.
 3. **Configure Supabase Auth Email OTP Template** (Required for 6-digit OTP registration, password reset, and founder provisioning):
    - Go to **Authentication -> Email Templates** in Supabase Dashboard.

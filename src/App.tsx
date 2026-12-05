@@ -174,7 +174,7 @@ export default function App() {
       if (result.matches.length > 0) {
         setActiveMatchId(result.matches[0].id);
         showToast(
-          `Potential Match Detected! ${result.matches.length} potential match(es) identified by Gemini AI (${result.matches[0].overallScore}% similarity). Notification sent to the finder for review.`,
+          `${result.matches[0].scoreSummary}! ${result.matches.length} candidate(s) identified by Gemini AI (${result.matches[0].overallScore}% candidate-ranking score). Notification sent to the finder for review.`,
           'success'
         );
       } else if (result.matchingStatus === 'error') {

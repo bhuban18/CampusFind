@@ -257,6 +257,33 @@ export const ItemDetailsPage: React.FC<ItemDetailsPageProps> = ({
                     </div>
                   </div>
 
+                  {item.visualAnalysis && (
+                    <div className="bg-surface-container-low rounded-xl p-3.5 space-y-1.5">
+                      <span className="font-label-sm text-secondary font-semibold uppercase tracking-wider block">
+                        AI Extracted Visual Traits
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-body-sm text-on-surface-variant">
+                        <div>
+                          <strong className="text-on-surface">Brand / Model:</strong>{' '}
+                          {item.visualAnalysis.brand !== 'Unknown' ? item.visualAnalysis.brand : 'Unspecified'}{' '}
+                          {item.visualAnalysis.model !== 'Unknown' ? item.visualAnalysis.model : ''}
+                        </div>
+                        <div>
+                          <strong className="text-on-surface">Appearance:</strong>{' '}
+                          {item.visualAnalysis.colorAndAppearance}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <strong className="text-on-surface">Buttons / Labels:</strong>{' '}
+                          {item.visualAnalysis.buttonsLabelsFeatures}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <strong className="text-on-surface">Distinguishing Marks:</strong>{' '}
+                          {item.visualAnalysis.distinguishingMarks}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="rounded-xl bg-surface-container-low/70 p-3.5 flex items-start gap-2 font-label-sm text-on-surface-variant">
                     <span className="material-symbols-outlined text-secondary text-[18px] shrink-0 mt-0.5">
                       lock
@@ -356,9 +383,9 @@ export const ItemDetailsPage: React.FC<ItemDetailsPageProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-label-sm px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-bold tabular-nums">
-                            {m.overallScore}% Match
+                            {m.overallScore}% • {m.scoreSummary}
                           </span>
-                          <span className="font-label-sm text-outline">Gemini Vision AI</span>
+                          <span className="font-label-sm text-outline">Candidate ranking</span>
                         </div>
                         <h4 className="font-title-md text-on-surface font-semibold truncate mt-1">
                           {otherItem?.title || m.headline}

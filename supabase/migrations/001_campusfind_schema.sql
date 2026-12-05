@@ -153,6 +153,7 @@ CREATE TABLE IF NOT EXISTS public.lost_items (
     CHECK (status IN ('Active', 'Potential Match', 'Contacted', 'Returned')),
   top_match_id uuid,
   top_match_score integer CHECK (top_match_score IS NULL OR (top_match_score BETWEEN 0 AND 100)),
+  visual_analysis jsonb,
   views integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -187,6 +188,7 @@ CREATE TABLE IF NOT EXISTS public.found_items (
     CHECK (status IN ('Active', 'Potential Match', 'Contacted', 'Returned')),
   top_match_id uuid,
   top_match_score integer CHECK (top_match_score IS NULL OR (top_match_score BETWEEN 0 AND 100)),
+  visual_analysis jsonb,
   views integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -218,12 +220,15 @@ CREATE TABLE IF NOT EXISTS public.ai_potential_matches (
   finder_user_id uuid NOT NULL REFERENCES public.student_profiles(id) ON DELETE CASCADE,
   owner_user_id uuid NOT NULL REFERENCES public.student_profiles(id) ON DELETE CASCADE,
   overall_score integer NOT NULL CHECK (overall_score BETWEEN 0 AND 100),
+  confidence_band text NOT NULL DEFAULT 'possible'
+    CHECK (confidence_band IN ('strong', 'possible', 'low_priority')),
   score_summary text NOT NULL,
   explanation text NOT NULL,
   headline text NOT NULL,
   subtitle_location text NOT NULL,
   model_version text NOT NULL DEFAULT 'Gemini Vision AI',
   diagnostics jsonb NOT NULL DEFAULT '[]'::jsonb,
+  visual_comparison jsonb,
   status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'accepted', 'rejected', 'contacted', 'returned')),
   created_at timestamptz NOT NULL DEFAULT now(),

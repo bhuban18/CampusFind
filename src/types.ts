@@ -63,6 +63,36 @@ export interface UserAccount {
   registeredAt?: string;
 }
 
+export interface VisualAnalysisProfile {
+  objectCategory: string;
+  objectName: string;
+  brand: string;
+  model: string;
+  colorAndAppearance: string;
+  shapeAndDimensions: string;
+  buttonsLabelsFeatures: string;
+  distinguishingMarks: string;
+  otherCharacteristics: string;
+  extractedAt?: string;
+}
+
+export type MatchConfidenceBand = 'strong' | 'possible' | 'low_priority';
+
+export interface MatchVisualComparison {
+  sameBrandAndModel: boolean;
+  marksCompatibility:
+    | 'matching_unique_marks'
+    | 'compatible_or_unclear'
+    | 'conflicting_unique_marks';
+  marksConflictDetected: boolean;
+  marksSummary: string;
+  brandModelAndTypeScore: number;
+  physicalMarksScore: number;
+  spatiotemporalScore: number;
+  confidenceBandLabel: string;
+  safeguardNote?: string;
+}
+
 export interface CampusItem {
   id: string;
   refCode: string;
@@ -85,6 +115,7 @@ export interface CampusItem {
   handoverPref?: 'security_desk' | 'library_counter' | 'direct_supervised';
   matchId?: string;
   matchScore?: number;
+  visualAnalysis?: VisualAnalysisProfile;
   views?: number;
 }
 
@@ -108,6 +139,7 @@ export interface PotentialMatchPair {
   finderUserId: string;
   ownerUserId: string;
   overallScore: number;
+  confidenceBand?: MatchConfidenceBand;
   scoreSummary: string;
   explanation: string;
   headline: string;
@@ -115,6 +147,7 @@ export interface PotentialMatchPair {
   modelVersion: string;
   aiMode: 'gemini-ai';
   diagnostics: MatchDiagnostic[];
+  visualComparison?: MatchVisualComparison;
   status: MatchStatus;
   createdAt: string;
 }

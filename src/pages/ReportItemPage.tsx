@@ -192,8 +192,16 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
         setDescription(res.description);
       }
       setPhotoAiStatus('analyzed');
-      setUploadedFileMeta(`Gemini Vision: ${res.categoryLabel} • ${res.clarityLabel}`);
-      onShowToast('Gemini AI extracted item metadata from your photo.', 'success');
+      const va = res.visualAnalysis;
+      const brandModelTag =
+        va && (va.brand !== 'Unknown' || va.model !== 'Unknown')
+          ? `${va.brand !== 'Unknown' ? va.brand : ''} ${va.model !== 'Unknown' ? va.model : ''}`.trim()
+          : res.categoryLabel;
+      setUploadedFileMeta(`Gemini Vision: ${brandModelTag} • ${res.clarityLabel}`);
+      if (va?.distinguishingMarks) {
+        setPhotoNotice(`Visual Marks Noted: ${va.distinguishingMarks}`);
+      }
+      onShowToast('Gemini AI extracted visual attributes from your photo.', 'success');
     } catch (err: unknown) {
       setPhotoAiStatus('unavailable');
       const msg = err instanceof Error ? err.message : 'Gemini photo analysis unavailable.';

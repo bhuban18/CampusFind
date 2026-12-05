@@ -848,14 +848,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       >
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span className="font-label-sm px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-bold tabular-nums">
-                            {m.overallScore}% Match • {statusLabel}
+                            {m.overallScore}% • {m.scoreSummary}
                           </span>
                           <span className="font-label-sm text-outline">
-                            Your Role: {isFinderRole ? 'Finder' : 'Owner'}
+                            {statusLabel} • {isFinderRole ? 'Finder' : 'Owner'}
                           </span>
                         </div>
                         <h4 className="font-title-md text-on-surface font-bold">
-                          Potential Match Detected!
+                          {m.headline}
                         </h4>
                         <div className="bg-surface-container-low rounded-xl p-3 space-y-1 font-body-sm">
                           <div>

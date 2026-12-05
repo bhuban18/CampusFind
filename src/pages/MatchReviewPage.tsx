@@ -3,11 +3,69 @@ import { ResilientImage } from '../components/ResilientImage';
 import {
   CampusItem,
   ContactRequest,
+  MatchConfidenceBand,
+  MatchDiagnostic,
+  MatchVisualComparison,
   PageRoute,
   PotentialMatchPair,
   UserAccount,
+  VisualAnalysisProfile,
 } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
+
+function getConfidenceBandMeta(score: number, band?: MatchConfidenceBand) {
+  const resolved: MatchConfidenceBand =
+    band || (score >= 85 ? 'strong' : score >= 65 ? 'possible' : 'low_priority');
+  if (resolved === 'strong') {
+    return {
+      band: resolved,
+      label: 'Strong potential match',
+      badgeClass: 'bg-secondary-container text-on-secondary-container',
+    };
+  }
+  if (resolved === 'possible') {
+    return {
+      band: resolved,
+      label: 'Possible match',
+      badgeClass: 'bg-tertiary-fixed text-on-tertiary-fixed',
+    };
+  }
+  return {
+    band: resolved,
+    label: 'Low-priority candidate',
+    badgeClass: 'bg-surface-container-high text-on-surface-variant',
+  };
+}
+
+function renderVisualProfileBox(profile?: VisualAnalysisProfile) {
+  if (!profile) return null;
+  return (
+    <div className="bg-surface-container-lowest p-space-sm rounded-xl space-y-1.5">
+      <span className="font-label-sm text-secondary font-semibold block uppercase tracking-wider">
+        AI Extracted Visual Traits
+      </span>
+      <div className="grid grid-cols-1 gap-1 font-body-sm text-on-surface-variant">
+        <div>
+          <strong className="text-on-surface">Item / Brand / Model:</strong>{' '}
+          {[profile.objectName, profile.brand !== 'Unknown' ? profile.brand : '', profile.model !== 'Unknown' ? profile.model : '']
+            .filter(Boolean)
+            .join(' • ')}
+        </div>
+        <div>
+          <strong className="text-on-surface">Appearance:</strong> {profile.colorAndAppearance}
+        </div>
+        <div>
+          <strong className="text-on-surface">Buttons / Labels:</strong>{' '}
+          {profile.buttonsLabelsFeatures}
+        </div>
+        <div>
+          <strong className="text-on-surface">Distinguishing Marks:</strong>{' '}
+          {profile.distinguishingMarks}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 interface MatchReviewPageProps {
   matches: PotentialMatchPair[];
@@ -105,8 +163,12 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
     try {
       const data = await safeFetchJson<{
         overallScore: number;
+        confidenceBand?: MatchConfidenceBand;
+        confidenceBandLabel?: string;
         badgeText?: string;
         explanation?: string;
+        diagnostics?: MatchDiagnostic[];
+        visualComparison?: MatchVisualComparison;
         shapeScore: number;
         shapeReasoning: string;
         spatiotemporalScore: number;
@@ -122,53 +184,40 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
         body: JSON.stringify({
           lostItemId: lostItem.id,
           foundItemId: foundItem.id,
-          lostItem: {
-            id: lostItem.id,
-            title: lostItem.title,
-            category: lostItem.category,
-            location: `${lostItem.location} (${lostItem.subLocation})`,
-            dateLabel: lostItem.dateLabel,
-            description: lostItem.description,
-            imageUrl: lostItem.imageUrl,
-          },
-          foundItem: {
-            id: foundItem.id,
-            title: foundItem.title,
-            category: foundItem.category,
-            location: `${foundItem.location} (${foundItem.subLocation})`,
-            dateLabel: foundItem.dateLabel,
-            description: foundItem.description,
-            imageUrl: foundItem.imageUrl,
-          },
         }),
       });
       onUpdateMatch({
         ...activeMatch,
         overallScore: data.overallScore,
-        scoreSummary: data.badgeText || activeMatch.scoreSummary,
+        confidenceBand: data.confidenceBand || activeMatch.confidenceBand,
+        scoreSummary: data.confidenceBandLabel || data.badgeText || activeMatch.scoreSummary,
         explanation: data.explanation || activeMatch.explanation,
         aiMode: 'gemini-ai',
         modelVersion: 'Gemini 4 Hydrogen VisionNet',
-        diagnostics: [
-          {
-            ...activeMatch.diagnostics[0],
-            score: data.shapeScore,
-            scoreLabel: `${data.shapeScore}% Confidence`,
-            reasoning: data.shapeReasoning,
-          },
-          {
-            ...activeMatch.diagnostics[1],
-            score: data.spatiotemporalScore,
-            scoreLabel: `${data.spatiotemporalScore}% Correlation`,
-            reasoning: data.spatiotemporalReasoning,
-          },
-          {
-            ...activeMatch.diagnostics[2],
-            score: data.textureScore,
-            scoreLabel: `${data.textureScore}% Alignment`,
-            reasoning: data.textureReasoning,
-          },
-        ],
+        visualComparison: data.visualComparison || activeMatch.visualComparison,
+        diagnostics:
+          Array.isArray(data.diagnostics) && data.diagnostics.length > 0
+            ? data.diagnostics
+            : [
+                {
+                  ...activeMatch.diagnostics[0],
+                  score: data.shapeScore,
+                  scoreLabel: `${data.shapeScore}% Alignment`,
+                  reasoning: data.shapeReasoning,
+                },
+                {
+                  ...activeMatch.diagnostics[2],
+                  score: data.textureScore,
+                  scoreLabel: `${data.textureScore}% Marks Match`,
+                  reasoning: data.textureReasoning,
+                },
+                {
+                  ...activeMatch.diagnostics[1],
+                  score: data.spatiotemporalScore,
+                  scoreLabel: `${data.spatiotemporalScore}% Context`,
+                  reasoning: data.spatiotemporalReasoning,
+                },
+              ],
       });
       onShowToast('Gemini AI visual match assessment updated.', 'success');
     } catch (err: unknown) {
@@ -216,6 +265,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
   const isFinder = currentUser.id === activeMatch.finderUserId;
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'super_admin';
   const canActAsFinder = isFinder || isAdmin;
+  const bandMeta = getConfidenceBandMeta(activeMatch.overallScore, activeMatch.confidenceBand);
 
   return (
     <div className="relative w-full max-w-7xl mx-auto px-margin-mobile sm:px-margin py-6 sm:py-space-lg space-y-6 sm:space-y-space-lg">
@@ -231,17 +281,19 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-space-xs flex-wrap">
                 <span className="font-title-md font-bold text-on-surface">
-                  Potential Match Detected!
+                  {bandMeta.label}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm font-semibold bg-secondary-container text-on-secondary-container">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" />
-                  Gemini Vision AI
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label-sm font-semibold ${bandMeta.badgeClass}`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-current opacity-80" />
+                  {activeMatch.overallScore}% Candidate Score
                 </span>
               </div>
               <p className="font-body-sm text-on-surface-variant max-w-4xl">
-                The AI only identifies potential matches. It never confirms ownership and never
-                contacts anyone automatically. The finder reviews both photographs and decides
-                whether to contact the owner.
+                Scores are candidate-ranking visual similarity estimates, NOT probabilities of
+                ownership. Two items sharing the same brand and model are not automatically the
+                same physical object—the finder always verifies distinguishing marks before handover.
               </p>
             </div>
           </div>
@@ -359,8 +411,8 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               </span>
             </div>
           </div>
-          <div className="bg-surface-container-low/95 backdrop-blur-md px-3 py-1 rounded-full text-on-surface text-center mt-2 shadow-sm font-label-sm font-semibold max-w-[180px]">
-            {activeMatch.scoreSummary}
+          <div className="bg-surface-container-low/95 backdrop-blur-md px-3 py-1 rounded-full text-on-surface text-center mt-2 shadow-sm font-label-sm font-semibold max-w-[200px]">
+            {bandMeta.label}
           </div>
         </div>
 
@@ -373,9 +425,11 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
               </span>
               <div className="flex flex-col min-w-0">
                 <span className="font-label-sm uppercase tracking-wider font-semibold">
-                  AI Match Suggestion
+                  {bandMeta.label}
                 </span>
-                <span className="font-body-sm opacity-90 truncate">{activeMatch.scoreSummary}</span>
+                <span className="font-body-sm opacity-90 truncate">
+                  Candidate-ranking score (not ownership proof)
+                </span>
               </div>
             </div>
             <span className="material-symbols-outlined text-[26px] text-secondary-container shrink-0">
@@ -469,6 +523,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 </span>
                 <p className="font-body-sm text-on-surface break-words">{lostItem.description}</p>
               </div>
+              {renderVisualProfileBox(lostItem.visualAnalysis)}
             </div>
           </div>
 
@@ -556,6 +611,7 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
                 </span>
                 <p className="font-body-sm text-on-surface break-words">{foundItem.description}</p>
               </div>
+              {renderVisualProfileBox(foundItem.visualAnalysis)}
             </div>
           </div>
         </div>
@@ -581,6 +637,24 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
           <p className="font-body-sm text-on-surface-variant bg-surface-container-low/60 p-3 rounded-xl leading-relaxed break-words">
             <strong>Match Summary:</strong> {activeMatch.explanation}
           </p>
+
+          {activeMatch.visualComparison?.safeguardNote && (
+            <div
+              className={`p-3 rounded-xl font-body-sm flex items-start gap-2 ${
+                activeMatch.visualComparison.marksConflictDetected
+                  ? 'bg-error-container/50 text-on-error-container'
+                  : 'bg-tertiary-fixed/40 text-on-tertiary-fixed'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">
+                {activeMatch.visualComparison.marksConflictDetected ? 'warning' : 'verified_user'}
+              </span>
+              <div className="min-w-0">
+                <strong>Physical Verification Safeguard:</strong>{' '}
+                {activeMatch.visualComparison.safeguardNote}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-space-md">
             {activeMatch.diagnostics.map((diag) => (

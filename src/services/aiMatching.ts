@@ -3,6 +3,7 @@ import {
   MatchNotification,
   PersistedAppState,
   PotentialMatchPair,
+  VisualAnalysisProfile,
 } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
 
@@ -12,6 +13,7 @@ export interface AnalyzedPhotoResult {
   categoryLabel: string;
   description: string;
   clarityLabel: string;
+  visualAnalysis?: VisualAnalysisProfile;
   mode: 'gemini-ai';
 }
 
