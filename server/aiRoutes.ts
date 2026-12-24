@@ -32,18 +32,34 @@ function getStatelessAiClient(): GoogleGenAI | null {
   });
 }
 
-function parseImageDataUrl(dataUrl?: string): {
+function parseImageDataUrl(dataUrl?: string, fallbackMimeType?: string): {
   part: InlineImagePart;
   sha256: string;
 } | null {
   if (!dataUrl || typeof dataUrl !== 'string') return null;
   const trimmed = dataUrl.trim();
-  const match = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
-  if (!match) return null;
-  const rawMime = match[1].toLowerCase();
+  const dataUrlMatch = trimmed.match(
+    /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i
+  );
+
+  let rawMime = '';
+  let cleanBase64 = '';
+  if (dataUrlMatch) {
+    rawMime = dataUrlMatch[1].toLowerCase();
+    cleanBase64 = dataUrlMatch[2].replace(/\s+/g, '');
+  } else if (
+    fallbackMimeType &&
+    /^image\/(?:jpeg|jpg|png|webp)$/i.test(fallbackMimeType.trim()) &&
+    /^[A-Za-z0-9+/=\s]+$/.test(trimmed)
+  ) {
+    rawMime = fallbackMimeType.trim().toLowerCase();
+    cleanBase64 = trimmed.replace(/\s+/g, '');
+  } else {
+    return null;
+  }
+
   const mimeType =
     rawMime === 'image/png' ? 'image/png' : rawMime === 'image/webp' ? 'image/webp' : 'image/jpeg';
-  const cleanBase64 = match[2].replace(/\s+/g, '');
   const buffer = Buffer.from(cleanBase64, 'base64');
   if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
     return null;
@@ -62,6 +78,80 @@ function parseImageDataUrl(dataUrl?: string): {
   };
 }
 
+function redactSecret(text: string): string {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (key && key.length >= 8 && text.includes(key)) {
+    return text.split(key).join('[REDACTED]');
+  }
+  return text;
+}
+
+function sendGeminiError(
+  res: Response,
+  err: unknown,
+  fallbackMessage: string,
+  fallbackCode: string
+) {
+  const rawMessage = err instanceof Error ? err.message : String(err ?? '');
+  let message = rawMessage || fallbackMessage;
+  let upstreamStatus: number | undefined =
+    typeof err === 'object' && err !== null && 'status' in err && typeof err.status === 'number'
+      ? err.status
+      : undefined;
+  let upstreamCode = '';
+
+  const jsonStart = rawMessage.indexOf('{');
+  if (jsonStart !== -1) {
+    try {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+      };
+      if (parsed?.error) {
+        if (typeof parsed.error.code === 'number') upstreamStatus = parsed.error.code;
+        if (typeof parsed.error.status === 'string') upstreamCode = parsed.error.status;
+        if (typeof parsed.error.message === 'string' && parsed.error.message.trim()) {
+          message = parsed.error.message.trim();
+        }
+      }
+    } catch {
+      // Keep original message if not JSON
+    }
+  }
+
+  const isPermissionDenied =
+    upstreamStatus === 403 || upstreamCode === 'PERMISSION_DENIED' || /PERMISSION_DENIED/i.test(rawMessage);
+  const isQuotaExceeded =
+    upstreamStatus === 429 || upstreamCode === 'RESOURCE_EXHAUSTED' || /RESOURCE_EXHAUSTED/i.test(rawMessage);
+  const isInvalidKey =
+    /API_KEY_INVALID|API key not valid/i.test(rawMessage) || upstreamCode === 'INVALID_ARGUMENT';
+
+  let httpStatus = 502;
+  let code = fallbackCode;
+  let clientMessage = redactSecret(message);
+
+  if (isPermissionDenied) {
+    httpStatus = 403;
+    code = 'GEMINI_PERMISSION_DENIED';
+    if (/free tier is not available/i.test(message)) {
+      clientMessage =
+        'Gemini API free tier is not available for the selected project key. Please select a billing-enabled API key in Settings > Secrets or enable billing for the project.';
+    }
+  } else if (isQuotaExceeded) {
+    httpStatus = 429;
+    code = 'GEMINI_QUOTA_EXCEEDED';
+  } else if (isInvalidKey) {
+    httpStatus = 400;
+    code = 'GEMINI_API_KEY_INVALID';
+    clientMessage =
+      'The configured Gemini API key was rejected. Please verify GEMINI_API_KEY in Settings > Secrets.';
+  }
+
+  return res.status(httpStatus).json({
+    error: clientMessage || fallbackMessage,
+    code,
+  });
+}
+
 function respondNoGeminiKey(res: Response) {
   return res.status(503).json({
     error:
@@ -76,15 +166,16 @@ export function registerStatelessAiRoutes(app: Express) {
     const ai = getStatelessAiClient();
     if (!ai) return respondNoGeminiKey(res);
 
-    const { imageBase64, fileName, title, description, category } = req.body as {
+    const { imageBase64, mimeType, fileName, title, description, category } = req.body as {
       imageBase64?: string;
+      mimeType?: string;
       fileName?: string;
       title?: string;
       description?: string;
       category?: string;
     };
 
-    const parsed = parseImageDataUrl(imageBase64);
+    const parsed = parseImageDataUrl(imageBase64, mimeType);
     if (!parsed) {
       return res.status(400).json({
         error: 'Please upload a valid JPG, PNG, or WEBP photograph (under 5 MB).',
@@ -110,11 +201,16 @@ export function registerStatelessAiRoutes(app: Express) {
         mode: 'gemini-ai',
       });
     } catch (err: unknown) {
-      console.error('[CampusFind][AI] analyze-item failed:', err);
-      return res.status(502).json({
-        error: err instanceof Error ? err.message : 'Gemini Vision analysis failed.',
-        code: 'GEMINI_ANALYSIS_FAILED',
-      });
+      console.error(
+        '[CampusFind][AI] analyze-item failed:',
+        redactSecret(err instanceof Error ? err.message : String(err))
+      );
+      return sendGeminiError(
+        res,
+        err,
+        'Gemini Vision analysis failed.',
+        'GEMINI_ANALYSIS_FAILED'
+      );
     }
   });
 
@@ -242,11 +338,16 @@ export function registerStatelessAiRoutes(app: Express) {
         modelVersion: `${GEMINI_VISION_MODEL} VisionNet`,
       });
     } catch (err: unknown) {
-      console.error('[CampusFind][AI] match-candidates failed:', err);
-      return res.status(502).json({
-        error: err instanceof Error ? err.message : 'Gemini candidate matching failed.',
-        code: 'GEMINI_MATCH_FAILED',
-      });
+      console.error(
+        '[CampusFind][AI] match-candidates failed:',
+        redactSecret(err instanceof Error ? err.message : String(err))
+      );
+      return sendGeminiError(
+        res,
+        err,
+        'Gemini candidate matching failed.',
+        'GEMINI_MATCH_FAILED'
+      );
     }
   });
 
@@ -295,11 +396,16 @@ export function registerStatelessAiRoutes(app: Express) {
         modelVersion: `${GEMINI_VISION_MODEL} VisionNet`,
       });
     } catch (err: unknown) {
-      console.error('[CampusFind][AI] evaluate-pair failed:', err);
-      return res.status(502).json({
-        error: err instanceof Error ? err.message : 'Gemini pair evaluation failed.',
-        code: 'GEMINI_EVAL_FAILED',
-      });
+      console.error(
+        '[CampusFind][AI] evaluate-pair failed:',
+        redactSecret(err instanceof Error ? err.message : String(err))
+      );
+      return sendGeminiError(
+        res,
+        err,
+        'Gemini pair evaluation failed.',
+        'GEMINI_EVAL_FAILED'
+      );
     }
   });
 }
