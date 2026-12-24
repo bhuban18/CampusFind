@@ -1,8 +1,8 @@
 import {
   CampusItem,
-  MatchNotification,
-  PersistedAppState,
-  PotentialMatchPair,
+  MatchConfidenceBand,
+  MatchDiagnostic,
+  MatchVisualComparison,
   VisualAnalysisProfile,
 } from '../types';
 import { safeFetchJson } from '../utils/safeFetchJson';
@@ -14,60 +14,40 @@ export interface AnalyzedPhotoResult {
   description: string;
   clarityLabel: string;
   visualAnalysis?: VisualAnalysisProfile;
+  imageSha256?: string;
   mode: 'gemini-ai';
 }
 
 export async function analyzeUploadedPhoto(
   imageBase64: string,
   mimeType: string,
-  fileName: string,
-  sessionToken: string
+  fileName: string
 ): Promise<AnalyzedPhotoResult> {
-  return safeFetchJson<AnalyzedPhotoResult>('/api/analyze-item', {
+  return safeFetchJson<AnalyzedPhotoResult>('/api/ai/analyze-item', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${sessionToken}`,
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ imageBase64, mimeType, fileName }),
   });
 }
 
-export interface SubmitReportPayload {
-  type: 'lost' | 'found';
-  title: string;
-  category: string;
-  location: string;
-  subLocation: string;
-  dateISO: string;
-  dateLabel: string;
-  reportedDate: string;
-  description: string;
-  imageUrl: string;
-  confidentialProof?: string;
-  handoverPref?: 'security_desk' | 'library_counter' | 'direct_supervised';
+export interface EvaluatedPairResponse {
+  overallScore: number;
+  confidenceBand: MatchConfidenceBand;
+  confidenceBandLabel: string;
+  badgeText: string;
+  explanation: string;
+  diagnostics: MatchDiagnostic[];
+  visualComparison?: MatchVisualComparison;
+  modelVersion: string;
 }
 
-export interface SubmitReportResult {
-  ok: boolean;
-  item: CampusItem;
-  matches: PotentialMatchPair[];
-  notifications: MatchNotification[];
-  matchingStatus: 'matched' | 'no_match' | 'no_candidates' | 'error';
-  matchingError?: string;
-  state: PersistedAppState;
-}
-
-export async function submitReportAndRunMatching(
-  payload: SubmitReportPayload,
-  sessionToken: string
-): Promise<SubmitReportResult> {
-  return safeFetchJson<SubmitReportResult>('/api/reports', {
+export async function evaluateItemPairStateless(
+  lostItem: CampusItem,
+  foundItem: CampusItem
+): Promise<EvaluatedPairResponse> {
+  return safeFetchJson<EvaluatedPairResponse>('/api/ai/evaluate-pair', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${sessionToken}`,
-    },
-    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lostItem, foundItem }),
   });
 }

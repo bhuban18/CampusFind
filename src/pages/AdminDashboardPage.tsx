@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ResilientImage } from '../components/ResilientImage';
+import type { AdminRoleSummary, RegisteredStudentsStats } from '../services/auth';
 import {
-  AdminRoleSummary,
-  deleteAdminRegisteredStudent,
-  fetchAdminAuditLogs,
-  fetchAdminRegisteredStudents,
-  fetchAdminRoles,
-  grantAdminRole,
-  RegisteredStudentsStats,
-  revokeAdminRole,
-} from '../services/auth';
+  deleteAdminStudentFromFirestore,
+  fetchAdminAuditLogsFromFirestore,
+  fetchAdminRolesFromFirestore,
+  fetchAdminStudentsFromFirestore,
+  grantAdminRoleInFirestore,
+  revokeAdminRoleInFirestore,
+} from '../services/firestoreCampus';
 import {
   AdminAuditLogEntry,
   CampusItem,
@@ -90,7 +89,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setStudentsLoading(true);
     setStudentsError(null);
     try {
-      const data = await fetchAdminRegisteredStudents(sessionToken);
+      const data = await fetchAdminStudentsFromFirestore();
       setStudents(data.students);
       setStudentStats(data.stats);
     } catch (err: unknown) {
@@ -107,16 +106,16 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       return;
     }
     try {
-      const logRes = await fetchAdminAuditLogs(sessionToken);
-      setAuditLogs(logRes.logs);
+      const logs = await fetchAdminAuditLogsFromFirestore();
+      setAuditLogs(logs);
     } catch {
       setAuditLogs([]);
     }
 
     if (currentUser.role === 'super_admin' && currentUser.isFounder) {
       try {
-        const rolesRes = await fetchAdminRoles(sessionToken);
-        setAdminRoles(rolesRes.admins);
+        const roles = await fetchAdminRolesFromFirestore();
+        setAdminRoles(roles);
       } catch {
         setAdminRoles([]);
       }
@@ -144,7 +143,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     if (!sessionToken || !isAdmin) return;
     setDeletingStudentId(student.id);
     try {
-      const res = await deleteAdminRegisteredStudent(sessionToken, student.id);
+      const res = await deleteAdminStudentFromFirestore(student.id, currentUser);
       setStudents(res.students);
       setStudentStats(res.stats);
       void loadGovernanceData();
@@ -169,9 +168,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     }
     setGrantAdminBusy(true);
     try {
-      const res = await grantAdminRole(sessionToken, validation.normalizedEmail);
+      const msg = await grantAdminRoleInFirestore(validation.normalizedEmail, currentUser);
       setGrantAdminEmail('');
-      onShowToast(res.message, 'success');
+      onShowToast(msg, 'success');
       await loadGovernanceData();
     } catch (err: unknown) {
       onShowToast(
@@ -187,7 +186,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     if (!sessionToken || !isSuperAdmin) return;
     setRevokingAdminId(roleEntry.user_id);
     try {
-      await revokeAdminRole(sessionToken, roleEntry.user_id);
+      await revokeAdminRoleInFirestore(roleEntry.user_id, currentUser);
       onShowToast(`Revoked administrator access for ${roleEntry.email}.`, 'info');
       await loadGovernanceData();
     } catch (err: unknown) {
@@ -425,8 +424,8 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                 Registered Tezpur University Students
               </h2>
               <p className="font-body-sm text-on-surface-variant">
-                Live count of verified and pending student registrations stored in Supabase
-                PostgreSQL. Bot and demo accounts are excluded.
+                Live count of verified student registrations stored securely in Cloud Firestore.
+                Unverified and non-university accounts are excluded.
               </p>
             </div>
             <button

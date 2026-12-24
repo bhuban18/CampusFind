@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student profile record containing institutional email and roll number PII. Never publicly readable.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "rollNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "department": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "hostel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "emailVerified": { "type": "boolean" },
+        "stewardPoints": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "initials", "rollNo", "department", "hostel", "email", "emailVerified", "stewardPoints", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator role assignment document managed exclusively by the verified founder super admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "isFounder": { "type": "boolean" },
+        "permissions": { "type": "array", "description": "Bounded permission string list (max 12)" },
+        "provisionedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "isFounder", "permissions", "provisionedAt"]
+    },
+    "CampusItemRecord": {
+      "title": "CampusItemRecord",
+      "description": "Publicly browsable lost or found campus item listing containing zero email or roll number PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "refCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "type": { "type": "string", "enum": ["lost", "found"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Electronics", "Books & Stationery", "ID Cards", "Keys", "Bags", "Clothing", "Accessories", "Other"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subLocation": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dateISO": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "dateLabel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "reportedDate": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 350000 },
+        "imageSha256": { "type": "string", "maxLength": 128 },
+        "handoverPref": { "type": "string", "enum": ["security_desk", "library_counter", "direct_supervised"] },
+        "status": { "type": "string", "enum": ["Active", "Potential Match", "Contacted", "Returned"] },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "reporterMeta": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "matchScore": { "type": "integer" },
+        "visualAnalysis": { "type": "object", "description": "Optional Gemini Vision 7-dimension visual profile" },
+        "views": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "refCode", "type", "title", "category", "location", "subLocation", "dateISO", "dateLabel", "reportedDate", "description", "imageUrl", "handoverPref", "status", "reporterId", "reporterName", "reporterMeta", "views", "createdAt", "updatedAt"]
+    },
+    "ItemPrivateDetail": {
+      "title": "ItemPrivateDetail",
+      "description": "Confidential ownership verification detail stored separately from public listings.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemType": { "type": "string", "enum": ["lost", "found"] },
+        "confidentialProof": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "reporterId", "itemType", "confidentialProof", "createdAt"]
+    },
+    "PotentialMatch": {
+      "title": "PotentialMatch",
+      "description": "AI candidate-ranking match pair between one lost item and one found item, keyed deterministically as lostItemId_foundItemId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchCode": { "type": "string", "maxLength": 40 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lostItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "finderUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "overallScore": { "type": "integer" },
+        "confidenceBand": { "type": "string", "enum": ["strong", "possible", "low_priority"] },
+        "scoreSummary": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "subtitleLocation": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "modelVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "aiMode": { "type": "string", "enum": ["gemini-ai"] },
+        "diagnostics": { "type": "array", "description": "Bounded diagnostic entries (max 6)" },
+        "visualComparison": { "type": "object", "description": "Structured safeguard comparison metadata" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "contacted", "returned"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sessionId", "lostItemId", "foundItemId", "finderUserId", "ownerUserId", "overallScore", "confidenceBand", "scoreSummary", "explanation", "headline", "subtitleLocation", "modelVersion", "aiMode", "diagnostics", "status", "createdAt", "updatedAt"]
+    },
+    "ContactRequestDoc": {
+      "title": "ContactRequestDoc",
+      "description": "Safe handover coordination thread between finder and owner, keyed deterministically by matchId.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "finderUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "finderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "meetingLocation": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Sent", "Acknowledged", "Returned"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "matchId", "lostItemId", "foundItemId", "finderUserId", "finderName", "ownerUserId", "ownerName", "meetingLocation", "status", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Immutable message entry stored inside a contact request subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "time": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderId", "senderName", "text", "time", "createdAt"]
+    },
+    "HandoverRecord": {
+      "title": "HandoverRecord",
+      "description": "Immutable record of a completed item return handover between finder and owner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "finderUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verifiedByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "handoverLocation": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "verificationNotes": { "type": "string", "maxLength": 1000 },
+        "handedOverAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "matchId", "lostItemId", "foundItemId", "finderUserId", "ownerUserId", "verifiedByUserId", "handoverLocation", "handedOverAt"]
+    },
+    "NotificationDoc": {
+      "title": "NotificationDoc",
+      "description": "In-app notification addressed to a single user for a potential match.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lostItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "foundItemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUserId", "matchId", "lostItemId", "foundItemId", "title", "message", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit record of administrator moderation and role-management actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "object", "description": "Action metadata map" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUserId", "actorEmail", "action", "targetType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profiles accessible only to the profile owner or admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted administrator role documents managed solely by the verified founder super admin."
+    },
+    "/lostItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CampusItemRecord" },
+      "description": "Public lost item listings with zero PII."
+    },
+    "/foundItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CampusItemRecord" },
+      "description": "Public found item listings with zero PII."
+    },
+    "/itemPrivateDetails/{itemId}": {
+      "schema": { "$ref": "#/entities/ItemPrivateDetail" },
+      "description": "Confidential ownership verification proofs accessible only to reporter or admins."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/PotentialMatch" },
+      "description": "AI candidate matches between lost and found items, accessible only to participants and admins."
+    },
+    "/contactRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ContactRequestDoc" },
+      "description": "Safe handover coordination requests accessible only to finder, owner, and admins."
+    },
+    "/contactRequests/{requestId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Immutable handover chat messages gated by parent contactRequest membership."
+    },
+    "/handovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/HandoverRecord" },
+      "description": "Immutable completed handover records accessible only to participants and admins."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationDoc" },
+      "description": "Private user match notifications accessible only to the recipient and admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrator audit trail readable and appendable only by admins."
+    }
+  }
+}

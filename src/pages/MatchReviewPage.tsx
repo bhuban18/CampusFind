@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ResilientImage } from '../components/ResilientImage';
+import { evaluateItemPairStateless } from '../services/aiMatching';
+import { updateMatchEvaluationInFirestore } from '../services/firestoreCampus';
 import {
   CampusItem,
   ContactRequest,
@@ -11,7 +13,6 @@ import {
   UserAccount,
   VisualAnalysisProfile,
 } from '../types';
-import { safeFetchJson } from '../utils/safeFetchJson';
 
 function getConfidenceBandMeta(score: number, band?: MatchConfidenceBand) {
   const resolved: MatchConfidenceBand =
@@ -161,65 +162,37 @@ export const MatchReviewPage: React.FC<MatchReviewPageProps> = ({
     }
     setIsEvaluating(true);
     try {
-      const data = await safeFetchJson<{
-        overallScore: number;
-        confidenceBand?: MatchConfidenceBand;
-        confidenceBandLabel?: string;
-        badgeText?: string;
-        explanation?: string;
-        diagnostics?: MatchDiagnostic[];
-        visualComparison?: MatchVisualComparison;
-        shapeScore: number;
-        shapeReasoning: string;
-        spatiotemporalScore: number;
-        spatiotemporalReasoning: string;
-        textureScore: number;
-        textureReasoning: string;
-      }>('/api/evaluate-match', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionToken}`,
-        },
-        body: JSON.stringify({
-          lostItemId: lostItem.id,
-          foundItemId: foundItem.id,
-        }),
+      const data = await evaluateItemPairStateless(lostItem, foundItem);
+      const nextDiagnostics =
+        Array.isArray(data.diagnostics) && data.diagnostics.length > 0
+          ? data.diagnostics
+          : activeMatch.diagnostics;
+      const nextScoreSummary =
+        data.confidenceBandLabel || data.badgeText || activeMatch.scoreSummary;
+      const nextBand = data.confidenceBand || activeMatch.confidenceBand || 'low_priority';
+
+      await updateMatchEvaluationInFirestore(activeMatch.id, {
+        overallScore: data.overallScore,
+        confidenceBand: nextBand,
+        scoreSummary: nextScoreSummary,
+        explanation: data.explanation || activeMatch.explanation,
+        diagnostics: nextDiagnostics,
+        visualComparison: data.visualComparison || activeMatch.visualComparison,
+        modelVersion: data.modelVersion || 'Gemini 4 Hydrogen VisionNet',
       });
+
       onUpdateMatch({
         ...activeMatch,
         overallScore: data.overallScore,
-        confidenceBand: data.confidenceBand || activeMatch.confidenceBand,
-        scoreSummary: data.confidenceBandLabel || data.badgeText || activeMatch.scoreSummary,
+        confidenceBand: nextBand,
+        scoreSummary: nextScoreSummary,
         explanation: data.explanation || activeMatch.explanation,
         aiMode: 'gemini-ai',
-        modelVersion: 'Gemini 4 Hydrogen VisionNet',
+        modelVersion: data.modelVersion || 'Gemini 4 Hydrogen VisionNet',
         visualComparison: data.visualComparison || activeMatch.visualComparison,
-        diagnostics:
-          Array.isArray(data.diagnostics) && data.diagnostics.length > 0
-            ? data.diagnostics
-            : [
-                {
-                  ...activeMatch.diagnostics[0],
-                  score: data.shapeScore,
-                  scoreLabel: `${data.shapeScore}% Alignment`,
-                  reasoning: data.shapeReasoning,
-                },
-                {
-                  ...activeMatch.diagnostics[2],
-                  score: data.textureScore,
-                  scoreLabel: `${data.textureScore}% Marks Match`,
-                  reasoning: data.textureReasoning,
-                },
-                {
-                  ...activeMatch.diagnostics[1],
-                  score: data.spatiotemporalScore,
-                  scoreLabel: `${data.spatiotemporalScore}% Context`,
-                  reasoning: data.spatiotemporalReasoning,
-                },
-              ],
+        diagnostics: nextDiagnostics,
       });
-      onShowToast('Gemini AI visual match assessment updated.', 'success');
+      onShowToast('Gemini AI visual match assessment updated and saved.', 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to run Gemini re-evaluation.';
       onShowToast(msg, 'error');

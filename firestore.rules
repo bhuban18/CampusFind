@@ -1,0 +1,792 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isTezuEmail(email) {
+      return email is string
+        && email.size() >= 11
+        && email.size() <= 254
+        && email.lower().matches('^[^@]+@tezu\\.ac\\.in$');
+    }
+
+    function isVerifiedTezuUser() {
+      return isVerifiedEmail()
+        && request.auth.token.email is string
+        && isTezuEmail(request.auth.token.email);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isFounderSuperAdmin() {
+      return isVerifiedEmail()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'csbcs26a017@tezu.ac.in';
+    }
+
+    function isAdmin() {
+      return isFounderSuperAdmin() || (
+        isVerifiedTezuUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSuperAdmin() {
+      return isFounderSuperAdmin() || (
+        isVerifiedTezuUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerifiedTezuUser() && request.auth.uid == userId;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Electronics',
+        'Books & Stationery',
+        'ID Cards',
+        'Keys',
+        'Bags',
+        'Clothing',
+        'Accessories',
+        'Other'
+      ];
+    }
+
+    function isValidItemStatus(st) {
+      return st in ['Active', 'Potential Match', 'Contacted', 'Returned'];
+    }
+
+    function isValidMatchStatus(st) {
+      return st in ['pending', 'accepted', 'rejected', 'contacted', 'returned'];
+    }
+
+    function isValidRequestStatus(st) {
+      return st in ['Sent', 'Acknowledged', 'Returned'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (called on BOTH create and update)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.id == userId
+        && isValidId(data.id)
+        && isBoundedString(data.name, 2, 120)
+        && isBoundedString(data.initials, 1, 4)
+        && isBoundedString(data.rollNo, 2, 40)
+        && isBoundedString(data.department, 2, 120)
+        && isBoundedString(data.hostel, 2, 120)
+        && isTezuEmail(data.email)
+        && data.emailVerified is bool
+        && data.stewardPoints is int && data.stewardPoints >= 0 && data.stewardPoints <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, userId) {
+      return data.userId == userId
+        && isValidId(data.userId)
+        && isTezuEmail(data.email)
+        && data.role in ['super_admin', 'admin']
+        && data.isFounder is bool
+        && data.permissions is list
+        && data.permissions.size() <= 12
+        && (data.permissions.size() == 0 || data.permissions[0] is string)
+        && data.provisionedAt is timestamp;
+    }
+
+    function isValidCampusItem(data, itemId, expectedType) {
+      return data.id == itemId
+        && isValidId(data.id)
+        && data.type == expectedType
+        && isBoundedString(data.refCode, 3, 40)
+        && isBoundedString(data.title, 2, 160)
+        && isValidCategory(data.category)
+        && isBoundedString(data.location, 2, 120)
+        && isBoundedString(data.subLocation, 1, 160)
+        && isBoundedString(data.dateISO, 8, 20)
+        && isBoundedString(data.dateLabel, 2, 80)
+        && isBoundedString(data.reportedDate, 2, 60)
+        && isBoundedString(data.description, 5, 2000)
+        && isBoundedString(data.imageUrl, 1, 350000)
+        && isOptionalBoundedString(data, 'imageSha256', 128)
+        && data.handoverPref in ['security_desk', 'library_counter', 'direct_supervised']
+        && isValidItemStatus(data.status)
+        && isValidId(data.reporterId)
+        && isBoundedString(data.reporterName, 1, 120)
+        && isBoundedString(data.reporterMeta, 1, 160)
+        && isOptionalBoundedString(data, 'matchId', 128)
+        && (!('matchScore' in data) || (data.matchScore is int && data.matchScore >= 0 && data.matchScore <= 100))
+        && (!('visualAnalysis' in data) || (data.visualAnalysis is map && data.visualAnalysis.keys().size() <= 16))
+        && data.views is int && data.views >= 0 && data.views <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItemPrivateDetail(data, itemId) {
+      return data.itemId == itemId
+        && isValidId(data.itemId)
+        && isValidId(data.reporterId)
+        && data.itemType in ['lost', 'found']
+        && isBoundedString(data.confidentialProof, 1, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMatch(data, matchId) {
+      return data.id == matchId
+        && isValidId(data.id)
+        && isOptionalBoundedString(data, 'matchCode', 40)
+        && isBoundedString(data.sessionId, 1, 80)
+        && isValidId(data.lostItemId)
+        && isValidId(data.foundItemId)
+        && isValidId(data.finderUserId)
+        && isValidId(data.ownerUserId)
+        && data.overallScore is int && data.overallScore >= 0 && data.overallScore <= 100
+        && data.confidenceBand in ['strong', 'possible', 'low_priority']
+        && isBoundedString(data.scoreSummary, 1, 100)
+        && isBoundedString(data.explanation, 1, 2000)
+        && isBoundedString(data.headline, 1, 240)
+        && isBoundedString(data.subtitleLocation, 1, 240)
+        && isBoundedString(data.modelVersion, 1, 100)
+        && data.aiMode == 'gemini-ai'
+        && data.diagnostics is list
+        && data.diagnostics.size() <= 6
+        && (data.diagnostics.size() == 0 || data.diagnostics[0] is map)
+        && (!('visualComparison' in data) || (data.visualComparison is map && data.visualComparison.keys().size() <= 16))
+        && isValidMatchStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactRequest(data, requestId) {
+      return data.id == requestId
+        && isValidId(data.id)
+        && isValidId(data.matchId)
+        && isValidId(data.lostItemId)
+        && isValidId(data.foundItemId)
+        && isValidId(data.finderUserId)
+        && isBoundedString(data.finderName, 1, 120)
+        && isValidId(data.ownerUserId)
+        && isBoundedString(data.ownerName, 1, 120)
+        && isBoundedString(data.meetingLocation, 2, 160)
+        && isValidRequestStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data, messageId) {
+      return data.id == messageId
+        && isValidId(data.id)
+        && isValidId(data.senderId)
+        && isBoundedString(data.senderName, 1, 120)
+        && isBoundedString(data.text, 1, 1500)
+        && isBoundedString(data.time, 1, 60)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHandover(data, handoverId) {
+      return data.id == handoverId
+        && isValidId(data.id)
+        && isValidId(data.matchId)
+        && isValidId(data.lostItemId)
+        && isValidId(data.foundItemId)
+        && isValidId(data.finderUserId)
+        && isValidId(data.ownerUserId)
+        && isValidId(data.verifiedByUserId)
+        && isBoundedString(data.handoverLocation, 2, 160)
+        && isOptionalBoundedString(data, 'verificationNotes', 1000)
+        && data.handedOverAt is timestamp;
+    }
+
+    function isValidNotification(data, notifId) {
+      return data.id == notifId
+        && isValidId(data.id)
+        && isValidId(data.recipientUserId)
+        && isValidId(data.matchId)
+        && isValidId(data.lostItemId)
+        && isValidId(data.foundItemId)
+        && isBoundedString(data.title, 1, 160)
+        && isBoundedString(data.message, 1, 1000)
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.id == logId
+        && isValidId(data.id)
+        && isValidId(data.actorUserId)
+        && isTezuEmail(data.actorEmail)
+        && isBoundedString(data.action, 2, 100)
+        && isBoundedString(data.targetType, 2, 80)
+        && isOptionalBoundedString(data, 'targetId', 128)
+        && (!('details' in data) || (data.details is map && data.details.keys().size() <= 20))
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — PII-isolated student profiles (no role/admin fields!)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().keys().hasAll([
+          'id', 'name', 'initials', 'rollNo', 'department', 'hostel',
+          'email', 'emailVerified', 'stewardPoints', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'name', 'initials', 'rollNo', 'department', 'hostel',
+          'email', 'emailVerified', 'stewardPoints', 'createdAt', 'updatedAt'
+        ])
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().emailVerified == request.auth.token.email_verified
+        && incoming().stewardPoints == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'initials', 'rollNo', 'department', 'hostel', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /admins/{userId} — Trusted RBAC registry
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidId(userId)
+        && incoming().keys().hasAll(['userId', 'email', 'role', 'isFounder', 'permissions', 'provisionedAt'])
+        && incoming().keys().hasOnly(['userId', 'email', 'role', 'isFounder', 'permissions', 'provisionedAt'])
+        && isValidAdminRole(incoming(), userId)
+        && incoming().provisionedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(userId)
+        && isValidAdminRole(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().provisionedAt == existing().provisionedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'permissions']);
+
+      allow delete: if isSuperAdmin()
+        && isValidId(userId)
+        && existing().isFounder == false;
+    }
+
+    // -------------------------------------------------------------------------
+    // /lostItems/{itemId} — Public catalog (zero email / rollNo PII)
+    // -------------------------------------------------------------------------
+    match /lostItems/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && incoming().keys().hasAll([
+          'id', 'refCode', 'type', 'title', 'category', 'location', 'subLocation',
+          'dateISO', 'dateLabel', 'reportedDate', 'description', 'imageUrl',
+          'handoverPref', 'status', 'reporterId', 'reporterName', 'reporterMeta',
+          'views', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'refCode', 'type', 'title', 'category', 'location', 'subLocation',
+          'dateISO', 'dateLabel', 'reportedDate', 'description', 'imageUrl',
+          'imageSha256', 'handoverPref', 'status', 'reporterId', 'reporterName',
+          'reporterMeta', 'matchId', 'matchScore', 'visualAnalysis',
+          'views', 'createdAt', 'updatedAt'
+        ])
+        && isValidCampusItem(incoming(), itemId, 'lost')
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'Active'
+        && incoming().views == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && isValidCampusItem(incoming(), itemId, 'lost')
+        && incoming().id == existing().id
+        && incoming().type == existing().type
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Returned' && (
+              (
+                existing().reporterId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'category', 'location', 'subLocation', 'dateISO', 'dateLabel',
+                  'reportedDate', 'description', 'handoverPref', 'visualAnalysis', 'updatedAt'
+                ])
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'matchId', 'matchScore', 'updatedAt'
+                ])
+                && incoming().status in ['Potential Match', 'Contacted', 'Returned']
+                && incoming().matchId is string
+                && isValidId(incoming().matchId)
+                && existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+                && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostItemId == itemId
+                && (
+                  getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId == request.auth.uid ||
+                  getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId == request.auth.uid
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && (existing().reporterId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // /foundItems/{itemId} — Public catalog (zero email / rollNo PII)
+    // -------------------------------------------------------------------------
+    match /foundItems/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && incoming().keys().hasAll([
+          'id', 'refCode', 'type', 'title', 'category', 'location', 'subLocation',
+          'dateISO', 'dateLabel', 'reportedDate', 'description', 'imageUrl',
+          'handoverPref', 'status', 'reporterId', 'reporterName', 'reporterMeta',
+          'views', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'refCode', 'type', 'title', 'category', 'location', 'subLocation',
+          'dateISO', 'dateLabel', 'reportedDate', 'description', 'imageUrl',
+          'imageSha256', 'handoverPref', 'status', 'reporterId', 'reporterName',
+          'reporterMeta', 'matchId', 'matchScore', 'visualAnalysis',
+          'views', 'createdAt', 'updatedAt'
+        ])
+        && isValidCampusItem(incoming(), itemId, 'found')
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'Active'
+        && incoming().views == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && isValidCampusItem(incoming(), itemId, 'found')
+        && incoming().id == existing().id
+        && incoming().type == existing().type
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Returned' && (
+              (
+                existing().reporterId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'category', 'location', 'subLocation', 'dateISO', 'dateLabel',
+                  'reportedDate', 'description', 'handoverPref', 'visualAnalysis', 'updatedAt'
+                ])
+              ) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'matchId', 'matchScore', 'updatedAt'
+                ])
+                && incoming().status in ['Potential Match', 'Contacted', 'Returned']
+                && incoming().matchId is string
+                && isValidId(incoming().matchId)
+                && existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+                && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundItemId == itemId
+                && (
+                  getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId == request.auth.uid ||
+                  getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId == request.auth.uid
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && (existing().reporterId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // /itemPrivateDetails/{itemId} — Confidential ownership proof (split PII)
+    // -------------------------------------------------------------------------
+    match /itemPrivateDetails/{itemId} {
+      allow get: if isValidId(itemId) && isVerifiedTezuUser() && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedTezuUser() && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && incoming().keys().hasAll(['itemId', 'reporterId', 'itemType', 'confidentialProof', 'createdAt'])
+        && incoming().keys().hasOnly(['itemId', 'reporterId', 'itemType', 'confidentialProof', 'createdAt'])
+        && isValidItemPrivateDetail(incoming(), itemId)
+        && incoming().reporterId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (incoming().itemType == 'lost'
+            && existsAfter(/databases/$(database)/documents/lostItems/$(itemId))
+            && getAfter(/databases/$(database)/documents/lostItems/$(itemId)).data.reporterId == request.auth.uid) ||
+          (incoming().itemType == 'found'
+            && existsAfter(/databases/$(database)/documents/foundItems/$(itemId))
+            && getAfter(/databases/$(database)/documents/foundItems/$(itemId)).data.reporterId == request.auth.uid)
+        );
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && isValidItemPrivateDetail(incoming(), itemId)
+        && incoming().itemId == existing().itemId
+        && incoming().reporterId == existing().reporterId
+        && incoming().itemType == existing().itemType
+        && incoming().createdAt == existing().createdAt
+        && (existing().reporterId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['confidentialProof']);
+
+      allow delete: if isVerifiedTezuUser()
+        && isValidId(itemId)
+        && (existing().reporterId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // /matches/{matchId} — Participant-only AI candidate matches
+    // -------------------------------------------------------------------------
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(matchId)
+        && incoming().keys().hasAll([
+          'id', 'sessionId', 'lostItemId', 'foundItemId', 'finderUserId', 'ownerUserId',
+          'overallScore', 'confidenceBand', 'scoreSummary', 'explanation', 'headline',
+          'subtitleLocation', 'modelVersion', 'aiMode', 'diagnostics', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'matchCode', 'sessionId', 'lostItemId', 'foundItemId', 'finderUserId',
+          'ownerUserId', 'overallScore', 'confidenceBand', 'scoreSummary', 'explanation',
+          'headline', 'subtitleLocation', 'modelVersion', 'aiMode', 'diagnostics',
+          'visualComparison', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidMatch(incoming(), matchId)
+        && incoming().id == (incoming().lostItemId + '_' + incoming().foundItemId)
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().ownerUserId == request.auth.uid || incoming().finderUserId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/lostItems/$(incoming().lostItemId))
+        && exists(/databases/$(database)/documents/foundItems/$(incoming().foundItemId))
+        && get(/databases/$(database)/documents/lostItems/$(incoming().lostItemId)).data.reporterId == incoming().ownerUserId
+        && get(/databases/$(database)/documents/foundItems/$(incoming().foundItemId)).data.reporterId == incoming().finderUserId;
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(matchId)
+        && isValidMatch(incoming(), matchId)
+        && incoming().id == existing().id
+        && incoming().lostItemId == existing().lostItemId
+        && incoming().foundItemId == existing().foundItemId
+        && incoming().finderUserId == existing().finderUserId
+        && incoming().ownerUserId == existing().ownerUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'returned' && (
+              (
+                existing().finderUserId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && (
+                  (existing().status == 'pending' && incoming().status in ['accepted', 'rejected']) ||
+                  (existing().status == 'accepted' && incoming().status in ['contacted', 'rejected']) ||
+                  (existing().status == 'contacted' && incoming().status == 'returned')
+                )
+              ) ||
+              (
+                (existing().finderUserId == request.auth.uid || existing().ownerUserId == request.auth.uid)
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'overallScore', 'confidenceBand', 'scoreSummary', 'explanation',
+                  'diagnostics', 'visualComparison', 'modelVersion', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /contactRequests/{requestId} — Participant-only safe handover threads
+    // -------------------------------------------------------------------------
+    match /contactRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(requestId)
+        && incoming().keys().hasAll([
+          'id', 'matchId', 'lostItemId', 'foundItemId', 'finderUserId', 'finderName',
+          'ownerUserId', 'ownerName', 'meetingLocation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'matchId', 'lostItemId', 'foundItemId', 'finderUserId', 'finderName',
+          'ownerUserId', 'ownerName', 'meetingLocation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidContactRequest(incoming(), requestId)
+        && incoming().id == incoming().matchId
+        && incoming().status == 'Sent'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().finderUserId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/matches/$(incoming().matchId))
+        && get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId == incoming().finderUserId
+        && get(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId == incoming().ownerUserId;
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(requestId)
+        && isValidContactRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().matchId == existing().matchId
+        && incoming().finderUserId == existing().finderUserId
+        && incoming().ownerUserId == existing().ownerUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Returned'
+            && (existing().finderUserId == request.auth.uid || existing().ownerUserId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              (existing().status == 'Sent' && incoming().status in ['Acknowledged', 'Returned']) ||
+              (existing().status == 'Acknowledged' && incoming().status == 'Returned')
+            )
+          )
+        );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+
+      // Master Gate Subcollection: /contactRequests/{requestId}/messages/{messageId}
+      match /messages/{messageId} {
+        allow get: if isValidId(requestId) && isValidId(messageId) && isVerifiedTezuUser() && (
+          get(/databases/$(database)/documents/contactRequests/$(requestId)).data.finderUserId == request.auth.uid ||
+          get(/databases/$(database)/documents/contactRequests/$(requestId)).data.ownerUserId == request.auth.uid ||
+          isAdmin()
+        );
+        allow list: if isVerifiedTezuUser() && (
+          get(/databases/$(database)/documents/contactRequests/$(requestId)).data.finderUserId == request.auth.uid ||
+          get(/databases/$(database)/documents/contactRequests/$(requestId)).data.ownerUserId == request.auth.uid ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedTezuUser()
+          && isValidId(requestId)
+          && isValidId(messageId)
+          && incoming().keys().hasAll(['id', 'senderId', 'senderName', 'text', 'time', 'createdAt'])
+          && incoming().keys().hasOnly(['id', 'senderId', 'senderName', 'text', 'time', 'createdAt'])
+          && isValidContactMessage(incoming(), messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/contactRequests/$(requestId))
+          && (
+            getAfter(/databases/$(database)/documents/contactRequests/$(requestId)).data.finderUserId == request.auth.uid ||
+            getAfter(/databases/$(database)/documents/contactRequests/$(requestId)).data.ownerUserId == request.auth.uid ||
+            isAdmin()
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // /handovers/{handoverId} — Immutable completed handover records
+    // -------------------------------------------------------------------------
+    match /handovers/{handoverId} {
+      allow get: if isValidId(handoverId) && isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedTezuUser() && (
+        existing().finderUserId == request.auth.uid ||
+        existing().ownerUserId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(handoverId)
+        && incoming().keys().hasAll([
+          'id', 'matchId', 'lostItemId', 'foundItemId', 'finderUserId',
+          'ownerUserId', 'verifiedByUserId', 'handoverLocation', 'handedOverAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'matchId', 'lostItemId', 'foundItemId', 'finderUserId',
+          'ownerUserId', 'verifiedByUserId', 'handoverLocation',
+          'verificationNotes', 'handedOverAt'
+        ])
+        && isValidHandover(incoming(), handoverId)
+        && incoming().verifiedByUserId == request.auth.uid
+        && incoming().handedOverAt == request.time
+        && existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+        && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId == incoming().finderUserId
+        && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId == incoming().ownerUserId
+        && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.lostItemId == incoming().lostItemId
+        && getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.foundItemId == incoming().foundItemId
+        && (incoming().finderUserId == request.auth.uid || isAdmin());
+
+      allow update, delete: if isValidId(handoverId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /notifications/{notifId} — Private recipient notifications
+    // -------------------------------------------------------------------------
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isVerifiedTezuUser() && (
+        existing().recipientUserId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedTezuUser() && (
+        existing().recipientUserId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedTezuUser()
+        && isValidId(notifId)
+        && incoming().keys().hasAll([
+          'id', 'recipientUserId', 'matchId', 'lostItemId', 'foundItemId',
+          'title', 'message', 'read', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'recipientUserId', 'matchId', 'lostItemId', 'foundItemId',
+          'title', 'message', 'read', 'createdAt'
+        ])
+        && isValidNotification(incoming(), notifId)
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+        && (
+          incoming().recipientUserId == getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId ||
+          incoming().recipientUserId == getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId
+        )
+        && (
+          isAdmin() ||
+          getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.ownerUserId == request.auth.uid ||
+          getAfter(/databases/$(database)/documents/matches/$(incoming().matchId)).data.finderUserId == request.auth.uid
+        );
+
+      allow update: if isVerifiedTezuUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming(), notifId)
+        && (existing().recipientUserId == request.auth.uid || isAdmin())
+        && incoming().recipientUserId == existing().recipientUserId
+        && incoming().matchId == existing().matchId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+
+      allow delete: if isVerifiedTezuUser()
+        && isValidId(notifId)
+        && (existing().recipientUserId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // /auditLogs/{logId} — Admin-only immutable audit trail
+    // -------------------------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && incoming().keys().hasAll(['id', 'actorUserId', 'actorEmail', 'action', 'targetType', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'actorUserId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actorUserId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

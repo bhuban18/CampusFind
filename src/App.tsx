@@ -1,32 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Footer } from './components/Footer';
+import { useFirebaseAuth } from './components/FirebaseProvider';
 import { Header } from './components/Header';
 import { AuthModal, InfoModal, ZoomModal } from './components/Modals';
 import { INITIAL_STATE } from './data/mockData';
+import { formatUserFacingFirestoreError } from './firebase';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DirectoryPage } from './pages/DirectoryPage';
 import { HomePage } from './pages/HomePage';
 import { ItemDetailsPage } from './pages/ItemDetailsPage';
 import { MatchReviewPage } from './pages/MatchReviewPage';
-import { ReportItemPage } from './pages/ReportItemPage';
-import { SubmitReportResult } from './services/aiMatching';
+import { FirestoreSubmitReportResult, ReportItemPage } from './pages/ReportItemPage';
 import {
-  changeInstitutionalEmail,
-  logoutTezuAccount,
-  verifyEmailChangeOtp,
-} from './services/auth';
-import {
-  adminResolveReportItem,
-  deleteReportItem,
-  loadAppState,
-  markMatchReturned,
-  markNotificationReadOnServer,
-  replyToContactRequest,
-  sendMatchContactRequest,
-  submitMatchDecision,
-  updateReportItem,
-} from './services/storage';
+  adminResolveItemInFirestore,
+  deleteReportItemInFirestore,
+  loadCampusAppStateFromFirestore,
+  markMatchReturnedInFirestore,
+  markNotificationReadInFirestore,
+  replyContactRequestInFirestore,
+  sendContactRequestInFirestore,
+  updateMatchDecisionInFirestore,
+  updateReportItemInFirestore,
+} from './services/firestoreCampus';
 import {
   CampusItem,
   PageRoute,
@@ -48,16 +44,9 @@ const GUEST_USER: UserAccount = {
 };
 
 export default function App() {
+  const { authReady, profile, needsProfileCompletion, signOutUser } = useFirebaseAuth();
+
   const [appState, setAppState] = useState<PersistedAppState>(INITIAL_STATE);
-  const [backendConfigured, setBackendConfigured] = useState<boolean>(true);
-  const [backendError, setBackendError] = useState<string | null>(null);
-
-  // Session Bearer & refresh tokens held strictly in React memory (never localStorage)
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const [, setRefreshToken] = useState<string | null>(null);
-  const [authenticatedUser, setAuthenticatedUser] = useState<UserAccount | null>(null);
-  const [pendingReverifyEmail, setPendingReverifyEmail] = useState<string | null>(null);
-
   const [route, setRoute] = useState<PageRoute>('home');
   const [scrollToHowItWorks, setScrollToHowItWorks] = useState(false);
   const [activeMatchId, setActiveMatchId] = useState<string>('');
@@ -87,40 +76,40 @@ export default function App() {
     []
   );
 
-  const reloadDatabaseState = useCallback(async (token: string | null) => {
-    const result = await loadAppState(token);
-    setAppState(result.state);
-    setBackendConfigured(result.backendConfigured);
-    setBackendError(result.errorMessage || null);
-  }, []);
+  // Prompt first-time Google sign-in users to finish their student profile
+  useEffect(() => {
+    if (needsProfileCompletion) {
+      setAuthModalOpen(true);
+    }
+  }, [needsProfileCompletion]);
+
+  const currentUser: UserAccount | null = useMemo(() => {
+    if (!profile || !profile.emailVerified) return null;
+    return profile;
+  }, [profile]);
+
+  const reloadDatabaseState = useCallback(
+    async (user: UserAccount | null) => {
+      try {
+        const nextState = await loadCampusAppStateFromFirestore(user);
+        setAppState(nextState);
+      } catch (err: unknown) {
+        showToast(formatUserFacingFirestoreError(err), 'error');
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
-    let active = true;
-    async function bootstrap() {
-      const result = await loadAppState(null);
-      if (!active) return;
-      setAppState(result.state);
-      setBackendConfigured(result.backendConfigured);
-      setBackendError(result.errorMessage || null);
-    }
-    void bootstrap();
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (!authReady) return;
+    void reloadDatabaseState(currentUser);
+  }, [authReady, currentUser, reloadDatabaseState]);
 
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 4500);
     return () => clearTimeout(timer);
   }, [toast]);
-
-  const currentUser: UserAccount | null = useMemo(() => {
-    if (!authenticatedUser || !authenticatedUser.emailVerified || !sessionToken) {
-      return null;
-    }
-    return authenticatedUser;
-  }, [authenticatedUser, sessionToken]);
 
   const unreadNotifications = useMemo(() => {
     if (!currentUser) return 0;
@@ -164,12 +153,8 @@ export default function App() {
   );
 
   const handleReportCreated = useCallback(
-    (result: SubmitReportResult) => {
-      setAppState((prev) => ({
-        ...result.state,
-        users: prev.users,
-        currentUserId: prev.currentUserId,
-      }));
+    (result: FirestoreSubmitReportResult) => {
+      setAppState(result.state);
 
       if (result.matches.length > 0) {
         setActiveMatchId(result.matches[0].id);
@@ -196,84 +181,93 @@ export default function App() {
 
   const handleAcceptMatch = useCallback(
     async (matchId: string) => {
-      if (!sessionToken) {
+      if (!currentUser) {
         openAuthModal('login');
         return;
       }
       try {
-        const nextState = await submitMatchDecision(matchId, 'accept', sessionToken);
+        const nextState = await updateMatchDecisionInFirestore(matchId, 'accept', currentUser);
         setAppState(nextState);
         showToast('Match accepted! Compose a safe campus handover message below.', 'success');
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to accept match.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [openAuthModal, sessionToken, showToast]
+    [currentUser, openAuthModal, showToast]
   );
 
   const handleRejectMatch = useCallback(
     async (matchId: string) => {
-      if (!sessionToken) {
+      if (!currentUser) {
         openAuthModal('login');
         return;
       }
       try {
-        const nextState = await submitMatchDecision(matchId, 'reject', sessionToken);
+        const nextState = await updateMatchDecisionInFirestore(matchId, 'reject', currentUser);
         setAppState(nextState);
         showToast('Match dismissed and removed from repeated suggestions.', 'info');
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to dismiss match.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [openAuthModal, sessionToken, showToast]
+    [currentUser, openAuthModal, showToast]
   );
 
   const handleSendContactRequest = useCallback(
     async (matchId: string, meetingLocation: string, messageText: string) => {
-      if (!currentUser || !sessionToken) {
+      if (!currentUser) {
         openAuthModal('login');
         return;
       }
+      const match = appState.matches.find((m) => m.id === matchId);
+      const lostItem = match ? appState.items.find((i) => i.id === match.lostItemId) : undefined;
+      if (!match || !lostItem) {
+        showToast('Unable to locate the matched item details.', 'error');
+        return;
+      }
       try {
-        const nextState = await sendMatchContactRequest(
-          matchId,
+        const nextState = await sendContactRequestInFirestore(
+          match,
+          lostItem,
           meetingLocation,
           messageText,
-          sessionToken
+          currentUser
         );
         setAppState(nextState);
         showToast('Contact request sent to the owner via the CampusFind portal.', 'success');
       } catch (err: unknown) {
-        showToast(
-          err instanceof Error ? err.message : 'Unable to send contact request.',
-          'error'
-        );
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [currentUser, openAuthModal, sessionToken, showToast]
+    [appState.items, appState.matches, currentUser, openAuthModal, showToast]
   );
 
   const completeReturnForMatch = useCallback(
     async (matchId: string) => {
-      if (!sessionToken) {
+      if (!currentUser) {
         openAuthModal('login');
         return;
       }
+      const match = appState.matches.find((m) => m.id === matchId);
+      if (!match) return;
+      const req = appState.contactRequests.find((r) => r.matchId === matchId);
       try {
-        const nextState = await markMatchReturned(matchId, sessionToken);
+        const nextState = await markMatchReturnedInFirestore(
+          match,
+          req?.meetingLocation || 'Campus Security Gate 1',
+          currentUser,
+          Boolean(req)
+        );
         setAppState(nextState);
         showToast(
           'Both lost and found items marked as Returned and archived from active listings.',
           'success'
         );
       } catch (err: unknown) {
-        showToast(
-          err instanceof Error ? err.message : 'Unable to complete item handover.',
-          'error'
-        );
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [openAuthModal, sessionToken, showToast]
+    [appState.contactRequests, appState.matches, currentUser, openAuthModal, showToast]
   );
 
   const handleMarkRequestReturned = useCallback(
@@ -288,107 +282,88 @@ export default function App() {
 
   const handleReplyContactRequest = useCallback(
     async (requestId: string, text: string) => {
-      if (!currentUser || !sessionToken) return;
+      if (!currentUser) return;
+      const req = appState.contactRequests.find((r) => r.id === requestId);
       try {
-        const nextState = await replyToContactRequest(requestId, text, sessionToken);
+        const nextState = await replyContactRequestInFirestore(
+          requestId,
+          text,
+          currentUser,
+          req?.status
+        );
         setAppState(nextState);
         showToast('Reply sent.', 'success');
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to send reply.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [currentUser, sessionToken, showToast]
+    [appState.contactRequests, currentUser, showToast]
   );
 
   const handleUpdateItem = useCallback(
     async (updated: CampusItem) => {
-      if (!sessionToken) return;
+      if (!currentUser) return;
       try {
-        const nextState = await updateReportItem(updated.id, updated, sessionToken);
+        const nextState = await updateReportItemInFirestore(updated, currentUser);
         setAppState(nextState);
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to update report.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [sessionToken, showToast]
+    [currentUser, showToast]
   );
 
   const handleDeleteItem = useCallback(
     async (itemId: string) => {
-      if (!sessionToken) return;
+      if (!currentUser) return;
+      const item = appState.items.find((i) => i.id === itemId);
+      if (!item) return;
       try {
-        const nextState = await deleteReportItem(itemId, sessionToken);
+        const nextState = await deleteReportItemInFirestore(item, currentUser);
         setAppState(nextState);
         showToast('Listing removed.', 'info');
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to delete report.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [sessionToken, showToast]
+    [appState.items, currentUser, showToast]
   );
 
   const handleMarkItemResolved = useCallback(
     async (itemId: string) => {
-      if (!sessionToken) return;
+      if (!currentUser) return;
+      const item = appState.items.find((i) => i.id === itemId);
+      if (!item) return;
       try {
-        const nextState = await adminResolveReportItem(itemId, sessionToken);
+        const nextState = await adminResolveItemInFirestore(item, currentUser);
         setAppState(nextState);
         showToast('Item marked as Returned by Admin.', 'success');
       } catch (err: unknown) {
-        showToast(err instanceof Error ? err.message : 'Unable to resolve report.', 'error');
+        showToast(formatUserFacingFirestoreError(err), 'error');
       }
     },
-    [sessionToken, showToast]
+    [appState.items, currentUser, showToast]
   );
 
-  const handleMarkNotificationRead = useCallback(
-    async (notifId: string) => {
-      setAppState((prev) => ({
-        ...prev,
-        notifications: prev.notifications.map((n) =>
-          n.id === notifId ? { ...n, read: true } : n
-        ),
-      }));
-      if (sessionToken) {
-        await markNotificationReadOnServer(notifId, sessionToken).catch(() => undefined);
-      }
-    },
-    [sessionToken]
-  );
+  const handleMarkNotificationRead = useCallback(async (notifId: string) => {
+    setAppState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === notifId ? { ...n, read: true } : n
+      ),
+    }));
+    await markNotificationReadInFirestore(notifId).catch(() => undefined);
+  }, []);
 
-  const handleChangeEmail = useCallback(
-    async (newEmail: string) => {
-      if (!sessionToken) {
-        throw new Error('Please sign in with a verified @tezu.ac.in account first.');
-      }
-      const res = await changeInstitutionalEmail(sessionToken, newEmail);
-      setSessionToken(null);
-      setRefreshToken(null);
-      setAuthenticatedUser((prev) =>
-        prev ? { ...prev, email: res.email, emailVerified: false } : null
-      );
-      setPendingReverifyEmail(res.email);
-      showToast(res.message, 'info');
-      return {
-        email: res.email,
-        message: res.message,
-      };
-    },
-    [sessionToken, showToast]
-  );
+  const handleChangeEmail = useCallback(async (_newEmail: string) => {
+    throw new Error(
+      'Your email is verified via Google Sign-In. To switch to another @tezu.ac.in account, use Switch Account.'
+    );
+  }, []);
 
-  const handleVerifyEmailChangeOtp = useCallback(
-    async (email: string, otp: string) => {
-      const res = await verifyEmailChangeOtp(email, otp);
-      setSessionToken(res.token);
-      setRefreshToken(res.refreshToken || null);
-      setAuthenticatedUser(res.user);
-      setPendingReverifyEmail(null);
-      await reloadDatabaseState(res.token);
-      showToast(res.message || 'Institutional email verified.', 'success');
-    },
-    [reloadDatabaseState, showToast]
-  );
+  const handleVerifyEmailChangeOtp = useCallback(async (_email: string, _otp: string) => {
+    throw new Error('Use Switch Account to sign in with a different verified Google account.');
+  }, []);
 
   const activeItem = useMemo(
     () => appState.items.find((i) => i.id === activeItemId) || null,
@@ -434,9 +409,8 @@ export default function App() {
       </div>
       <h2 className="font-headline-md text-primary font-bold">{title}</h2>
       <p className="font-body-md text-on-surface-variant">
-        {pendingReverifyEmail
-          ? `Your updated institutional email (${pendingReverifyEmail}) must be verified before continuing.`
-          : 'CampusFind requires a verified @tezu.ac.in Tezpur University institutional email account to submit reports or access your dashboard.'}
+        CampusFind requires a verified <strong>@tezu.ac.in</strong> Tezpur University Google
+        account to submit reports or access your dashboard.
       </p>
       <div className="flex items-center justify-center gap-3 pt-2 flex-wrap">
         <button
@@ -444,7 +418,7 @@ export default function App() {
           onClick={() => openAuthModal('login')}
           className="px-5 py-2.5 min-h-[44px] rounded-xl bg-primary text-on-primary font-label-md font-semibold cursor-pointer"
         >
-          Sign In / Register (@tezu.ac.in)
+          Continue with Google (@tezu.ac.in)
         </button>
       </div>
     </div>
@@ -458,22 +432,12 @@ export default function App() {
         initialTab={authModalTab}
         currentUser={currentUser}
         onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(token, user, message, nextRefreshToken) => {
-          setSessionToken(token);
-          setRefreshToken(nextRefreshToken || null);
-          setAuthenticatedUser(user);
-          setPendingReverifyEmail(null);
-          void reloadDatabaseState(token);
+        onAuthenticated={(user, message) => {
+          void reloadDatabaseState(user);
           if (message) showToast(message, 'success');
         }}
         onSignOut={() => {
-          const prevToken = sessionToken;
-          setSessionToken(null);
-          setRefreshToken(null);
-          setAuthenticatedUser(null);
-          setPendingReverifyEmail(null);
-          void logoutTezuAccount(prevToken);
-          void reloadDatabaseState(null);
+          void signOutUser().then(() => reloadDatabaseState(null));
           showToast('Signed out of CampusFind.', 'info');
         }}
       />
@@ -482,12 +446,8 @@ export default function App() {
     </>
   );
 
-  const backendConfigNotice =
-    !backendConfigured && backendError ? (
-      <div className="bg-error-container text-on-error-container px-4 py-2.5 text-center font-body-sm font-medium">
-        {backendError}
-      </div>
-    ) : null;
+  // Use a clean token flag for existing child components that expect sessionToken truthiness
+  const authSessionMarker = currentUser ? currentUser.id : null;
 
   if (route === 'dashboard') {
     if (!currentUser) {
@@ -501,7 +461,6 @@ export default function App() {
             onOpenAuth={openAuthModal}
           />
           <main className="w-full pt-[92px] sm:pt-[106px] flex-grow bg-surface">
-            {backendConfigNotice}
             {renderVerifiedAccessGate('Verified @tezu.ac.in Account Required')}
           </main>
           <Footer onNavigate={handleNavigate} onOpenInfoModal={setInfoTopic} />
@@ -544,7 +503,6 @@ export default function App() {
       />
 
       <main className="w-full pt-[92px] sm:pt-[106px] flex-grow bg-surface">
-        {backendConfigNotice}
         {route === 'home' && (
           <HomePage
             items={appState.items}
@@ -576,11 +534,10 @@ export default function App() {
         )}
 
         {route === 'report-lost' &&
-          (currentUser && sessionToken ? (
+          (currentUser ? (
             <ReportItemPage
               mode="lost"
               currentUser={currentUser}
-              sessionToken={sessionToken}
               allItems={appState.items}
               onNavigate={handleNavigate}
               onReportCreated={handleReportCreated}
@@ -591,11 +548,10 @@ export default function App() {
           ))}
 
         {route === 'report-found' &&
-          (currentUser && sessionToken ? (
+          (currentUser ? (
             <ReportItemPage
               mode="found"
               currentUser={currentUser}
-              sessionToken={sessionToken}
               allItems={appState.items}
               onNavigate={handleNavigate}
               onReportCreated={handleReportCreated}
@@ -627,7 +583,7 @@ export default function App() {
             contactRequests={appState.contactRequests}
             activeMatchId={activeMatchId}
             currentUser={currentUser || GUEST_USER}
-            sessionToken={sessionToken}
+            sessionToken={authSessionMarker}
             onSelectMatchId={setActiveMatchId}
             onNavigate={handleNavigate}
             onAcceptMatch={handleAcceptMatch}
@@ -649,7 +605,7 @@ export default function App() {
         {route === 'admin' && (
           <AdminDashboardPage
             currentUser={currentUser || GUEST_USER}
-            sessionToken={sessionToken}
+            sessionToken={authSessionMarker}
             items={appState.items}
             matches={appState.matches}
             onNavigate={handleNavigate}

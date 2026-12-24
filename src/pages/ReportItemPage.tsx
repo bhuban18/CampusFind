@@ -3,27 +3,38 @@ import { ResilientImage } from '../components/ResilientImage';
 import { CAMPUS_ZONES } from '../data/campusZones';
 import {
   analyzeUploadedPhoto,
-  submitReportAndRunMatching,
-  SubmitReportResult,
 } from '../services/aiMatching';
+import { createReportAndRunFirestoreMatching } from '../services/firestoreCampus';
 import {
   CampusItem,
   ITEM_CATEGORIES,
   ItemCategory,
+  MatchNotification,
   PageRoute,
+  PersistedAppState,
+  PotentialMatchPair,
   UserAccount,
+  VisualAnalysisProfile,
 } from '../types';
+
+export interface FirestoreSubmitReportResult {
+  item: CampusItem;
+  matches: PotentialMatchPair[];
+  notifications: MatchNotification[];
+  matchingStatus: 'matched' | 'no_match' | 'no_candidates' | 'error';
+  matchingError?: string;
+  state: PersistedAppState;
+}
 
 interface ReportItemPageProps {
   mode: 'lost' | 'found';
   currentUser: UserAccount;
-  sessionToken: string;
   allItems: CampusItem[];
   onNavigate: (
     route: PageRoute,
     opts?: { matchId?: string; itemId?: string }
   ) => void;
-  onReportCreated: (result: SubmitReportResult) => void;
+  onReportCreated: (result: FirestoreSubmitReportResult) => void;
   onShowToast: (msg: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
@@ -50,8 +61,8 @@ async function prepareImageDataUrl(file: File): Promise<{
     reader.readAsDataURL(file);
   });
 
-  // Preserve smaller images (<= 550 KB) byte-for-byte so identical re-uploads stay hash-identical
-  if (file.size <= 550 * 1024) {
+  // Preserve smaller images (<= 180 KB) byte-for-byte so identical re-uploads stay hash-identical
+  if (file.size <= 180 * 1024 && rawDataUrl.length <= 260000) {
     return {
       dataUrl: rawDataUrl,
       mimeType: file.type || 'image/jpeg',
@@ -59,41 +70,55 @@ async function prepareImageDataUrl(file: File): Promise<{
     };
   }
 
-  // Downscale larger camera uploads cleanly so they persist reliably in JSON & API payloads
-  return new Promise((resolve) => {
+  // Deterministically downscale larger camera uploads to fit safely in Firestore documents (<= 350 KB)
+  return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1024;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve({
-          dataUrl: rawDataUrl,
-          mimeType: file.type || 'image/jpeg',
-          byteInfo: `${(file.size / (1024 * 1024)).toFixed(2)} MB • Ready for AI matching`,
-        });
-        return;
+      const dims = [640, 520, 420];
+      const qualities = [0.78, 0.62, 0.48];
+      let chosen = '';
+      let chosenW = img.width;
+      let chosenH = img.height;
+
+      for (const maxDim of dims) {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.drawImage(img, 0, 0, w, h);
+        for (const q of qualities) {
+          const candidate = canvas.toDataURL('image/jpeg', q);
+          chosen = candidate;
+          chosenW = w;
+          chosenH = h;
+          if (candidate.length <= 260000) {
+            const approxKb = Math.round((candidate.length * 3) / 4 / 1024);
+            resolve({
+              dataUrl: candidate,
+              mimeType: 'image/jpeg',
+              byteInfo: `Optimized to ${approxKb} KB (${w}×${h}) • Ready for AI matching`,
+            });
+            return;
+          }
+        }
       }
-      ctx.drawImage(img, 0, 0, w, h);
-      const optimized = canvas.toDataURL('image/jpeg', 0.84);
-      const approxKb = Math.round((optimized.length * 3) / 4 / 1024);
-      resolve({
-        dataUrl: optimized,
-        mimeType: 'image/jpeg',
-        byteInfo: `Optimized to ${approxKb} KB (${w}×${h}) • Ready for AI matching`,
-      });
+
+      if (chosen && chosen.length <= 340000) {
+        const approxKb = Math.round((chosen.length * 3) / 4 / 1024);
+        resolve({
+          dataUrl: chosen,
+          mimeType: 'image/jpeg',
+          byteInfo: `Optimized to ${approxKb} KB (${chosenW}×${chosenH}) • Ready for AI matching`,
+        });
+      } else {
+        reject(new Error('Image is too large to store after compression. Please select a smaller photo.'));
+      }
     };
-    img.onerror = () =>
-      resolve({
-        dataUrl: rawDataUrl,
-        mimeType: file.type || 'image/jpeg',
-        byteInfo: `${(file.size / (1024 * 1024)).toFixed(2)} MB • Ready for AI matching`,
-      });
+    img.onerror = () => reject(new Error('Unable to process selected photograph.'));
     img.src = rawDataUrl;
   });
 }
@@ -101,7 +126,6 @@ async function prepareImageDataUrl(file: File): Promise<{
 export const ReportItemPage: React.FC<ReportItemPageProps> = ({
   mode,
   currentUser,
-  sessionToken,
   allItems,
   onNavigate,
   onReportCreated,
@@ -126,6 +150,9 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [uploadedFileMeta, setUploadedFileMeta] = useState<string>('');
   const [uploadedMimeType, setUploadedMimeType] = useState<string>('image/jpeg');
+  const [extractedVisualAnalysis, setExtractedVisualAnalysis] = useState<
+    VisualAnalysisProfile | undefined
+  >(undefined);
 
   const [analyzingPhoto, setAnalyzingPhoto] = useState(false);
   const [photoAiStatus, setPhotoAiStatus] = useState<'none' | 'analyzed' | 'unavailable'>('none');
@@ -157,6 +184,7 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
       setUploadedFileName(file.name);
       setUploadedMimeType(prepared.mimeType);
       setUploadedFileMeta(prepared.byteInfo);
+      setExtractedVisualAnalysis(undefined);
       setPhotoAiStatus('none');
       setPhotoNotice('');
       setValidationError('');
@@ -179,8 +207,7 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
       const res = await analyzeUploadedPhoto(
         uploadedPreview,
         uploadedMimeType,
-        uploadedFileName || 'item.jpg',
-        sessionToken
+        uploadedFileName || 'item.jpg'
       );
       if (res.suggestedTitle && !itemTitle.trim()) {
         setItemTitle(res.suggestedTitle);
@@ -190,6 +217,9 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
       }
       if (res.description && !description.trim()) {
         setDescription(res.description);
+      }
+      if (res.visualAnalysis) {
+        setExtractedVisualAnalysis(res.visualAnalysis);
       }
       setPhotoAiStatus('analyzed');
       const va = res.visualAnalysis;
@@ -216,6 +246,7 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
     setUploadedPreview('');
     setUploadedFileName('');
     setUploadedFileMeta('');
+    setExtractedVisualAnalysis(undefined);
     setPhotoAiStatus('none');
     setPhotoNotice('');
     if (fileInputRef.current) {
@@ -261,7 +292,7 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
     });
 
     try {
-      const result = await submitReportAndRunMatching(
+      const result = await createReportAndRunFirestoreMatching(
         {
           type: mode,
           title: itemTitle.trim(),
@@ -275,8 +306,10 @@ export const ReportItemPage: React.FC<ReportItemPageProps> = ({
           imageUrl: uploadedPreview,
           confidentialProof: confidentialProof.trim() || undefined,
           handoverPref,
+          visualAnalysis: extractedVisualAnalysis,
         },
-        sessionToken
+        currentUser,
+        allItems
       );
 
       onReportCreated(result);

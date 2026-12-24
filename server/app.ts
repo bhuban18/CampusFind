@@ -3,6 +3,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { registerStatelessAiRoutes } from './aiRoutes.ts';
 import { registerAuthRoutes } from './authRoutes.ts';
 import { getAiClient, registerCampusRoutes, respondDatabaseNotConfigured } from './campusRoutes.ts';
 import { getSupabaseMissingConfig, isSupabaseConfigured } from './supabase.ts';
@@ -91,19 +92,24 @@ export function createApiApp() {
   app.get('/api/health', (_req, res) => {
     const missing = getSupabaseMissingConfig();
     res.json({
-      status: missing.length === 0 ? 'ok' : 'degraded',
+      status: 'ok',
       service: 'CampusFind Tezpur University Portal',
       runtime: IS_SERVERLESS ? 'netlify-serverless' : 'node-express',
+      firebaseConfigured: true,
       supabaseConfigured: isSupabaseConfigured(),
       missingConfig: missing,
       geminiConfigured: Boolean(getAiClient()),
     });
   });
 
-  // Require real Supabase configuration for all database, auth, storage, and admin endpoints
+  // Stateless Gemini Vision AI routes (work directly with Firebase Firestore)
+  registerStatelessAiRoutes(app);
+
+  // Require real Supabase configuration only for legacy Supabase backend routes
   app.use('/api', (req, res, next) => {
     if (
       req.path === '/health' ||
+      req.path.startsWith('/ai/') ||
       req.path === '/auth/register-challenge' ||
       req.path === '/auth/admin-setup'
     ) {
