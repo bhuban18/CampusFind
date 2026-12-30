@@ -372,7 +372,7 @@ export default function App() {
 
   const renderToast = () =>
     toast && (
-      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-[60]">
+      <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-[110]">
         <div
           className={`rounded-2xl px-4 py-3 shadow-xl flex items-center gap-3 font-body-sm font-medium ${
             toast.tone === 'error'

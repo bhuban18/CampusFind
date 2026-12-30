@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   DEFAULT_REGISTRATION_HOSTEL,
   MENS_HOSTELS,
@@ -14,9 +15,11 @@ interface ZoomModalProps {
 
 export const ZoomModal: React.FC<ZoomModalProps> = ({ image, onClose }) => {
   if (!image) return null;
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-on-surface/80 backdrop-blur-sm flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[100] bg-on-surface/80 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -45,7 +48,8 @@ export const ZoomModal: React.FC<ZoomModalProps> = ({ image, onClose }) => {
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -60,6 +64,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
+  initialTab = 'login',
   currentUser,
   onClose,
   onAuthenticated,
@@ -80,20 +85,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [hostel, setHostel] = useState<string>(DEFAULT_REGISTRATION_HOSTEL);
   const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const wasOpenRef = useRef(false);
 
+  // Clear errors only when the modal transitions from closed -> open
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setLocalError(null);
       clearAuthError();
-      if (firebaseUser?.displayName && !name) {
-        setName(firebaseUser.displayName);
-      }
+      setBusy(false);
     }
-  }, [open, firebaseUser?.displayName, clearAuthError, name]);
+    wasOpenRef.current = open;
+  }, [open, clearAuthError]);
+
+  // Pre-fill display name once when Google profile loads
+  useEffect(() => {
+    if (open && firebaseUser?.displayName) {
+      setName((prev) => prev || firebaseUser.displayName || '');
+    }
+  }, [open, firebaseUser?.displayName]);
+
+  // Close modal with Escape key
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
   const displayedError = localError || authError;
+  const isRegisterIntent = initialTab === 'register';
 
   const handleGoogleSignIn = async () => {
     setLocalError(null);
@@ -140,14 +166,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 shadow-xl space-y-4 my-auto">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      className="fixed inset-0 z-[100] bg-on-surface/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl space-y-4 my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="material-symbols-outlined text-secondary shrink-0">verified_user</span>
-            <h3 className="font-headline-sm text-primary font-bold truncate">
-              Tezpur University Portal Access
+            <h3 id="auth-modal-title" className="font-headline-sm text-primary font-bold truncate">
+              {needsProfileCompletion
+                ? 'Complete Student Registration'
+                : isRegisterIntent
+                ? 'Register with Tezpur University'
+                : 'Tezpur University Portal Access'}
             </h3>
           </div>
           <button
@@ -311,6 +350,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </span>
             </button>
 
+            {busy && (
+              <p className="text-xs text-center text-on-surface-variant">
+                If the Google sign-in window does not appear, allow popups for this site or open
+                CampusFind in a new browser tab.
+              </p>
+            )}
+
             <div className="rounded-xl bg-surface-container-low p-3.5 font-body-sm text-on-surface-variant space-y-1.5">
               <div className="font-semibold text-on-surface flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[16px] text-secondary">shield</span>
@@ -335,7 +381,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -393,9 +440,17 @@ export const InfoModal: React.FC<InfoModalProps> = ({ topic, onClose }) => {
     ],
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-on-surface/40 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-xl space-y-4 my-auto">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-[100] bg-on-surface/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-surface-container-lowest rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4 my-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-primary font-headline-sm font-bold min-w-0">
             <span className="material-symbols-outlined text-secondary shrink-0">shield</span>
@@ -431,6 +486,7 @@ export const InfoModal: React.FC<InfoModalProps> = ({ topic, onClose }) => {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

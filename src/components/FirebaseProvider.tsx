@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -15,6 +15,7 @@ import {
 import {
   auth,
   db,
+  formatUserFacingFirestoreError,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -67,6 +68,30 @@ function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
   if (typeof val === 'string') return val;
   return new Date().toISOString();
+}
+
+function formatFirebaseAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'The Google sign-in window was closed before completing. Please click "Continue with Google" to try again.';
+    case 'auth/cancelled-popup-request':
+      return 'A previous sign-in window was cancelled. Please try again.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google sign-in popup. Please allow popups for this site (or open the app in a new browser tab) and try again.';
+    case 'auth/unauthorized-domain':
+      return `Sign-in is not yet authorized for this domain (${typeof window !== 'undefined' ? window.location.hostname : 'unknown'}). Please open CampusFind on an authorized domain.`;
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is not enabled in the Firebase project configuration.';
+    case 'auth/network-request-failed':
+      return 'Network error while connecting to Google Sign-In. Please check your internet connection and try again.';
+    case 'auth/web-storage-unsupported':
+      return 'Your browser is blocking storage/cookies required for Google Sign-In. Please enable third-party cookies or open in a standard browser tab.';
+    case 'auth/internal-error':
+      return 'Google Sign-In could not open inside this view. Please allow popups or open the app in a new browser tab and try again.';
+    default:
+      return formatUserFacingFirestoreError(err) || 'Google sign-in failed. Please try again.';
+  }
 }
 
 async function resolveAdminRole(
@@ -136,6 +161,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [profile, setProfile] = useState<UserAccount | null>(null);
   const [needsProfileCompletion, setNeedsProfileCompletion] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const signingInRef = useRef(false);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
 
   const loadSignedInProfile = useCallback(async (fbUser: FirebaseUser) => {
     const check = validateTezuEmail(fbUser.email || '');
@@ -170,6 +200,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (signingInRef.current) {
+        return;
+      }
       setFirebaseUser(user);
       if (!user) {
         setProfile(null);
@@ -185,6 +218,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
+    signingInRef.current = true;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const fbUser = cred.user;
@@ -194,6 +228,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? `${TEZU_EMAIL_ERROR_MESSAGE} (Signed in with ${fbUser.email || 'unknown email'})`
           : 'Please use a verified @tezu.ac.in Google account.';
         await signOut(auth).catch(() => undefined);
+        setFirebaseUser(null);
+        setProfile(null);
+        setNeedsProfileCompletion(false);
         setAuthError(msg);
         return { ok: false, error: msg };
       }
@@ -209,17 +246,12 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setNeedsProfileCompletion(true);
       return { ok: true, needsProfile: true };
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      const msg =
-        code === 'auth/popup-closed-by-user'
-          ? 'Google sign-in popup was closed before completing.'
-          : code === 'auth/popup-blocked'
-          ? 'Browser blocked the Google sign-in popup. Please allow popups and try again.'
-          : err instanceof Error
-          ? err.message
-          : 'Google sign-in failed. Please try again.';
+      const msg = formatFirebaseAuthError(err);
       setAuthError(msg);
       return { ok: false, error: msg };
+    } finally {
+      signingInRef.current = false;
+      setAuthReady(true);
     }
   }, []);
 
@@ -310,7 +342,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completeStudentProfile,
         refreshProfile,
         signOutUser,
-        clearAuthError: () => setAuthError(null),
+        clearAuthError,
       }}
     >
       {children}
